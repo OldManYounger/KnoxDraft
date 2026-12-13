@@ -1,0 +1,34 @@
+# Private settings and local development records
+/planning_document.md
+.env
+.env.local
+
+# Installer, game and mod files
+*.zip
+*.whl
+*.exe
+*.dll
+*.pack
+*.tiles
+*.lotheader
+*.lotpack
+*.bin
+*.pzmap
+/tools/
+/mapper.local.json
+**/MapperRuntime/
+**/PZMappingTools/
+**/Tiles/2x/
+**/test-environment/
+**/build/
+**/dist/
+**/projects/
+*.zmap
+*.tmp
+**/__pycache__/
+*.pyc
+.venv/
+.vs/
+*.user
+*.log
+node_modules/

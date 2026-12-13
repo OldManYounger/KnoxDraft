@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Direct map selection lives above the camera controls and outside the layer marquee. */
+#scene[data-tool=zones]{cursor:default}
+#workspace:has(#scene[data-tool=zones]) #notice{bottom:auto;top:62px}
+#toolbar:has(#zone-filter) #transforms{display:none}
+#zone-selection{
+  position:absolute;bottom:63px;left:50%;transform:translateX(-50%);
+  max-width:calc(100% - 24px);width:max-content;display:block;
+  padding:7px 8px 7px 12px;gap:5px;border-color:#5f696b;
+  box-shadow:0 4px 18px #060d1666
+}
+.zone-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.zone-info{display:grid;gap:2px;padding-left:10px;border-left:3px solid var(--zone-color);
+  flex:1 1 auto;max-width:300px;min-width:151px;margin-right:6px}
+.zone-info strong,.zone-info small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zone-info strong{color:var(--zone-color);font-weight:600;font-size:13px}
+.zone-info small,.zone-cycle span{font-size:11px;font-variant-numeric:tabular-nums;color:#bfccd5}
+.zone-cycle{display:flex;align-items:center;gap:3px;background:#10161c;border-radius:6px}
+.zone-cycle span{white-space:nowrap}
+#zone-selection button.zone-delete{border-color:#70454b;background:#402b32;color:#ffb7b7;font-weight:600}
+#zone-selection button.zone-delete:hover{border-color:#e58282;background:#65313a;color:white}
+.zone-note{flex-basis:100%;color:#f4cd91;padding:2px 4px}
+@media(max-width:550px){
+  .zone-actions{justify-content:center;gap:3px}
+  .zone-info{flex-basis:100%;max-width:100%}
+}

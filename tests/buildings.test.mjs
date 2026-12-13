@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MPL-2.0
+import {test} from "node:test"
+import assert from "node:assert/strict"
+
+import {World,newWorld} from "../frontend/model.js"
+import {capturePlan,checkPlan,checkRooms,designBuilding,placePlan,renovateWall} from "../frontend/buildings.js"
+
+const ground="blends_natural_01_32", oak="floors_interior_tilesandwood_01_45"
+const makeWorld=()=>new World(newWorld("Test","ZM_Test",[43,32],[2,1],ground))
+function edit(w,callback){
+  w.begin("Building")
+  try{callback();w.commit()}catch(e){w.cancel();throw e}
+}
+const construct=(w,p,x=32,y=48,options={})=>edit(w,()=>placePlan(w,p,x,y,options))
+
+// Names and edge flags used by the local Build 42 definition files.
+function flags(...keys){
+  return {props:Object.fromEntries(keys.map(([n,flag])=>[n,{[flag]:""}]))}
+}
+const art={
+  fixtures_windows_01:flags([56,"windowW"],[57,"windowN"]),
+  fixtures_doors_frames_01:flags([6,"doorFrW"],[7,"doorFrN"]),
+  fixtures_doors_02:flags([4,"doorW"],[5,"doorN"]),
+  fixtures_stairs_01:flags([40,"stairsBN"],[41,"stairsMN"],[42,"stairsTN"]),
+  walls_exterior_house_01:flags([16,"WallW"],[17,"WallN"],[18,"WallNW"],[19,"WallSE"],
+    [24,"WindowW"],[25,"WindowN"],[26,"DoorWallW"],[27,"DoorWallN"]),
+  floors_interior_tilesandwood_01:flags([45,"solidfloor"]),
+  floors_exterior_tilesandstone_01:flags([0,"solidfloor"])
+}
+
+test("placing a furnished stair shaft and roof forms one undoable edit",()=>{
+  const w=makeWorld(),original=w.doc.spawn
+  const p=designBuilding({stories:3,basements:2,split:true})
+  construct(w,p,32,48,{spawn:true})
+  assert.equal(w.doc.rooms.length,10)
+  assert.equal(w.undoStack.length,1)
+  assert.equal(w.tile("-2_Furniture",33,49),"fixtures_stairs_01_42")
+  assert.equal(w.tile("-1_Furniture",38,51),"fixtures_stairs_01_40")
+  assert.deepEqual(w.doc.voids,{"38,49":1,"38,50":1,"38,51":1})
+  assert.equal(w.tile("1_Floor",33,50),null)
+  assert.equal(w.tile("1_Floor",33,48),oak)
+  assert.equal(w.tile("3_Roof",35,50),"roofs_03_55")
+  assert.equal(w.tile("3_Floor",35,50),"ceilings_01_0")
+  const [x,y,z]=w.doc.spawn
+  assert.equal(z,0)
+  assert.equal(w.tile("0_Floor",x,y),oak)
+  assert.equal(w.tile("0_Furniture",x,y),null)
+  assert.deepEqual(checkRooms(w,art),[])
+  const saved=JSON.stringify(w.doc)
+  w.history()
+  assert.deepEqual(w.doc.rooms,[])
+  assert.deepEqual(w.doc.spawn,original)
+  assert.equal(Object.keys(w.doc.voids??{}).length,0)
+  assert.equal(w.tile("0_Floor",x,y),ground)
+  w.history(true)
+  assert.deepEqual(JSON.parse(JSON.stringify(w.doc)),JSON.parse(saved))
+})
+
+test("a painted floor closes a basement opening and undo restores it",()=>{
+  const w=makeWorld()
+  construct(w,designBuilding({basements:1}))
+  assert.equal(w.tile("0_Floor",38,49),null)
+  edit(w,()=>w.set("0_Floor",38,49,oak))
+  assert.equal(w.tile("0_Floor",38,49),oak)
+  assert.equal(w.doc.voids["38,49"],undefined)
+  assert.ok(checkRooms(w,art).some(i=>i.message.includes("above the stairs")))
+  w.history()
+  assert.equal(w.tile("0_Floor",38,49),null)
+  assert.equal(w.doc.voids["38,49"],1)
+})
+
+test("all facade directions use the corresponding wall, door and frame flags",()=>{
+  for(const entry of ["north","south","west","east"]){
+    const w=makeWorld(),p=designBuilding({entry})
+    construct(w,p)
+    const ns=["north","south"].includes(entry)
+    const x=32+(ns?4:entry==="west"?0:8),y=48+(ns?entry==="north"?0:7:3)
+    assert.equal(w.tile("0_Walls",x,y),"walls_exterior_house_01_"+(26+Number(ns)))
+    assert.equal(w.tile("0_Frames",x,y),"fixtures_doors_frames_01_"+(6+Number(ns)))
+    assert.equal(w.tile("0_Doors",x,y),"fixtures_doors_02_"+(4+Number(ns)))
+    assert.deepEqual(checkRooms(w,art),[])
+    edit(w,()=>renovateWall(w,x,y,0,"window"))
+    assert.equal(w.tile("0_Windows",x,y),"fixtures_windows_01_"+(56+Number(ns)))
+    assert.equal(w.tile("0_Frames",x,y),null)
+    assert.equal(w.tile("0_Doors",x,y),null)
+    assert.ok(checkRooms(w,art).some(i=>i.message.includes("entrance")))
+    edit(w,()=>renovateWall(w,x,y,0,"wall"))
+    assert.equal(w.tile("0_Windows",x,y),null)
+    assert.equal(w.tile("0_Walls",x,y),"walls_exterior_house_01_"+(16+Number(ns)))
+    assert.throws(()=>edit(w,()=>renovateWall(w,32,48,0,"window")),/corner/)
+  }
+})
+
+test("half-height and locked fixture layers cannot produce invalid openings",()=>{
+  const w=makeWorld()
+  edit(w,()=>w.set("0_Walls",42,42,"walls_exterior_house_01_36"))
+  assert.throws(()=>edit(w,()=>renovateWall(w,42,42,0,"window")),/low wall/)
+  construct(w,designBuilding())
+  const wall=w.tile("0_Walls",34,48)
+  assert.throws(()=>edit(w,()=>renovateWall(w,34,48,0,"door",new Set(["Frames"]))),/unlock/)
+  assert.equal(w.tile("0_Walls",34,48),wall)
+  assert.equal(w.tile("0_Doors",34,48),null)
+})
+
+test("a captured interior includes exterior strips, stacked rooms and basement openings",()=>{
+  const w=makeWorld()
+  const p=designBuilding({name:"Duplex",stories:2,basements:1,split:true})
+  construct(w,p)
+  const capture=JSON.parse(JSON.stringify(capturePlan(w,[32,48,8,7],"Duplex")))
+  assert.deepEqual(capture,p)
+  construct(w,capture,275,90)
+  assert.equal(w.doc.rooms.length,12)
+  assert.equal(w.tile("0_Walls",283,97),"walls_exterior_house_01_19")
+  assert.equal(w.doc.voids["281,92"],1)
+  assert.deepEqual(checkRooms(w,art),[])
+})
+
+test("locked layers, clipping, crossing cells and partial replacement leave the map intact",()=>{
+  const p=designBuilding(),w=makeWorld()
+  assert.throws(()=>construct(w,p,32,48,{blocked:new Set(["Windows"])}),/unlock/)
+  assert.throws(()=>construct(w,p,504,30),/wall strips/)
+  assert.throws(()=>construct(w,p,250,30),/cell edge/)
+  assert.equal(w.revision,0)
+  construct(w,p)
+  assert.throws(()=>construct(w,p),/room overlaps/)
+  assert.throws(()=>construct(w,p,36,48,{replace:true}),/cut an existing room/)
+  assert.equal(w.revision,1)
+  construct(w,designBuilding({room:"office"}),32,48,{replace:true})
+  assert.equal(w.doc.rooms.length,1)
+  assert.equal(w.doc.rooms[0].name,"office")
+  w.history()
+  assert.equal(w.doc.rooms[0].name,"livingroom")
+})
+
+test("construction preserves unrelated edits and restores vegetation on undo",()=>{
+  const w=makeWorld()
+  edit(w,()=>{
+    w.set("0_Vegetation",33,50,"e_redmaple_1_3")
+    w.set("0_Floor",41,50,"blends_street_01_80")
+  })
+  construct(w,designBuilding())
+  assert.equal(w.tile("0_Vegetation",33,50),null)
+  assert.equal(w.tile("0_Floor",41,50),"blends_street_01_80")
+  w.history()
+  assert.equal(w.tile("0_Vegetation",33,50),"e_redmaple_1_3")
+})
+
+test("room review catches an incomplete stairwell, glass, floor, ceiling and overlapping labels",()=>{
+  const w=makeWorld()
+  construct(w,designBuilding({stories:2}))
+  edit(w,()=>{
+    w.set("0_Furniture",33,50,null)
+    w.set("0_Windows",33,48,null)
+    w.set("1_Floor",34,50,null)
+    w.set("1_Floor",33,49,oak)
+    w.set("0_Walls",32,52,null)
+    w.assign("rooms",[...w.doc.rooms,{...w.doc.rooms[0]}])
+  })
+  const messages=checkRooms(w,art).map(i=>i.message).join(" ")
+  for(const issue of ["flight","glass","solid floor","above the stairs","ceiling","wall","overlap"]){
+    assert.ok(messages.includes(issue),issue)
+  }
+})
+
+test("prefab import rejects malformed layers, positions, openings, tile IDs and room fields",()=>{
+  const p=designBuilding()
+  assert.throws(()=>checkPlan({...p,layers:{"0_Walls2":{}}}),/layer/)
+  assert.throws(()=>checkPlan({...p,layers:{"0_Floor":{"01,1":oak}}}),/tile/)
+  assert.throws(()=>checkPlan({...p,layers:{"0_Floor":{"1,1":"../atlas_1"}}}),/tile/)
+  assert.throws(()=>checkPlan({...p,layers:{"0_Floor":{"1,1":"CON_1"}}}),/tile/)
+  assert.throws(()=>checkPlan({...p,voids:{"1,1":1}}),/opening/)
+  assert.throws(()=>checkPlan({...p,rooms:[{...p.rooms[0],w:55}]}),/room/)
+  assert.throws(()=>checkPlan({...p,rooms:[{...p.rooms[0],name:"NUL"}]}),/room/)
+  assert.throws(()=>checkPlan({...p,rooms:[{...p.rooms[0],extra:1}]}),/room/)
+})
+
+test("small, excessive and incompatible basement requests explain the constraint",()=>{
+  assert.throws(()=>designBuilding({width:4,stories:2}),/landing/)
+  assert.throws(()=>designBuilding({width:5,split:true}),/6 tiles/)
+  assert.throws(()=>designBuilding({basements:3}),/basement/)
+  const w=makeWorld()
+  w.doc.vanilla={}
+  assert.throws(()=>construct(w,designBuilding({basements:1})),/vanilla/)
+  assert.equal(w.revision,0)
+})

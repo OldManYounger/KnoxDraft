@@ -1,0 +1,852 @@
+// SPDX-License-Identifier: MPL-2.0
+import {icons} from "./icons.js"
+import {World,LAYERS,clamp,rect,points,line,layerName,newWorld} from "./model.js"
+import {Textures,createIndex,picks,suggestLayer} from "./assets.js"
+import {Viewport} from "./render.js"
+import {installTransforms} from "./transforms.js"
+import {installBuildings} from "./buildings.js"
+import {installRooms,appendRooms} from "./rooms.js"
+import {installAuthor} from "./author.js"
+import {installZoneTool} from "./zone_tool.js"
+import {installForest} from "./forest_panel.js"
+
+const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)]
+const canvas=$("#scene"), mini=$("#mini"), dialog=$("#dialog"), menu=$("#menu")
+const token=$('meta[name="mapper"]').content
+const escape=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
+const ico=name=>'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+icons[name].map(([tag,props])=>
+  "<"+tag+" "+Object.entries(props).map(([k,v])=>k+'="'+v+'"').join(" ")+"/>").join("")+"</svg>"
+const btn=(action,text,icon,cls="",title=text)=>'<button class="'+cls+'" title="'+escape(title)+'" data-action="'+action+'">'+(icon?ico(icon):"")+escape(text)+'</button>'
+const option=(v,label=v)=>'<option value="'+escape(v)+'">'+escape(label)+'</option>'
+const prop=(label,value)=>'<div class="prop"><span>'+escape(label)+'</span><span title="'+escape(value)+'">'+escape(value)+'</span></div>'
+const toggle=(action,state)=>$$('[data-action="'+action+'"]').forEach(el=>{
+  el.classList.toggle("on",state);el.setAttribute("aria-pressed",String(state))
+})
+const fresh=()=>crypto.randomUUID().replaceAll("-","")
+const s={layer:"Vegetation",tile:picks[0],tool:"brush",floor:0,hidden:new Set(),locked:new Set(),
+  size:1,roadSize:6,room:"livingroom",cursor:null,selection:null,preview:null,paste:null}
+const active=()=>s.floor+"_"+s.layer
+let view, tex, catalog, index, byId, current, drag, clipboard, space=false, timer, job
+const actions={}
+let orientation=()=>{},author=()=>{},zones,forest
+for(const e of $$("[data-icon]"))e.outerHTML=ico(e.dataset.icon)
+
+async function api(path,data,binary=false){
+  const response=await fetch("/api/"+path,data===undefined?{}:{
+    method:"POST",headers:{"X-Mapper":token},body:data instanceof Blob?data:JSON.stringify(data)})
+  if(!response.ok)throw Error((await response.json()).error||"Request failed")
+  return binary?response.blob():response.json()
+}
+function notice(text,error=false){
+  const el=$("#notice")
+  el.textContent=text;el.hidden=false
+  el.classList.toggle("error",error)
+  clearTimeout(timer);timer=setTimeout(()=>el.hidden=true,error?5500:2200)
+}
+function fail(err){
+  if(dialog.open)$("#problem").textContent=err.message
+  else notice(err.message,true)
+}
+function modal(title,body,buttons=""){
+  dialog.innerHTML='<h2>'+escape(title)+'<div class="grow"></div>'+btn("close","","X","","Close")+'</h2><div class="body">'+body+
+    '<div role="alert" id="problem" class="error"></div></div>'+(buttons?'<div class="buttons">'+buttons+'</div>':"")
+  if(!dialog.open)dialog.showModal()
+}
+const log=lines=>'<div class="log">'+lines.map(escape).join("<br>")+'</div>'
+actions.close=()=>dialog.close()
+
+// Project files, separate recovery snapshots and serialized writes.
+let writes=Promise.resolve(), autosave
+const changed=()=>{
+  $("#title").textContent=s.world.doc.name
+  $("#status").textContent="Validate"
+  $("#saved").textContent="Unsaved changes"
+  current.dirty=true
+  clearTimeout(autosave)
+  autosave=setTimeout(()=>{if(!s.world.tx)save(true).catch(fail);else changed()},850)
+  refresh()
+}
+async function save(auto=false){
+  if(s.world.tx)throw Error("Finish the stroke before saving.")
+  const record=current, rev=s.world.revision
+  if(auto&&(!record.dirty||record.recovery===rev))return
+  clearTimeout(autosave)
+  const path="save?key="+record.id+(auto?"&recovery=1":"")
+  const content=JSON.stringify(s.world.doc)
+  $("#saved").textContent="Saving…"
+  const pending=writes.then(()=>api(path,new Blob([content])))
+  writes=pending.catch(()=>{})
+  try{await pending}
+  catch(err){if(record===current)$("#saved").textContent="Save failed";throw err}
+  if(record!==current||rev!==s.world.revision)return
+  if(auto)record.recovery=rev
+  else record.dirty=false
+  $("#saved").textContent=auto?"Recovery saved":"Saved"
+  if(!auto)notice("Project saved locally")
+}
+// Only the document and revision active when the request started may be replaced.
+let transition=0
+async function replaceFrom(request,title,apply){
+  const ticket=++transition, source=current, rev=s.world.revision
+  modal(title,'<div class="progress" id="opening"></div>',btn("close","Cancel",null,"button"))
+  const opening=$("#opening")
+  const active=()=>ticket===transition&&dialog.open&&opening.isConnected
+  try{
+    await save(true)
+    if(!active())return
+    const result=await request()
+    if(!active())return
+    if(current!==source||s.world.tx||s.world.revision!==rev)throw Error("Your map changed. Reopen the file to try again.")
+    await apply(result)
+  }catch(error){
+    if(active())modal("Unable to open project","<p>"+escape(error.message)+"</p>",btn("close","Close",null,"button"))
+    else if(!opening.isConnected&&ticket===transition)fail(error)
+  }
+}
+function openDoc(doc,id=fresh(),status="Example"){
+  clearTimeout(autosave)
+  current={id,dirty:false}
+  s.world=new World(doc,changed)
+  s.hidden.clear();s.locked.clear()
+  if(!s.world.layers.includes(s.layer))s.layer="Floor"
+  $("#source").hidden=!doc.vanilla
+  author()
+  zones.reset()
+  s.selection=s.cursor=s.preview=s.paste=null
+  $("#title").textContent=doc.name
+  $("#saved").textContent=status
+  $("#status").textContent="Validate"
+  $("#mapdims").textContent=doc.size.join(" × ")+(doc.size[0]*doc.size[1]===1?" cell":" cells")
+  dialog.close()
+  view.home();setTool("brush");refresh()
+  if(["New project","Imported"].includes(status))changed()
+  if(status==="Recovered"){current.dirty=true;current.recovery=0}
+}
+window.addEventListener("beforeunload",e=>{
+  if(s.world?.tx||current?.dirty&&current.recovery!==s.world.revision){e.preventDefault();e.returnValue=true}
+})
+actions.save=()=>save()
+actions.projects=async()=>{
+  await save(true)
+  const rows=await api("list")
+  modal("Open project",'<p>Local projects and newer recovery snapshots</p><div class="list">'+
+    (rows.map((r,i)=>'<button data-load="'+i+'"><span><b>'+escape(r.name)+'</b> '+(r.recovery?'<small class="warn">Recovery</small>':'')+
+      '<small>'+r.size.join(" × ")+' cells · Origin '+r.origin.join(", ")+'</small></span><small>'+new Date(r.time).toLocaleString()+'</small></button>').join("")||'<p>No saved projects yet.</p>')+'</div>',
+    btn("starter","Alder Rest","House","button")+btn("import","Import","FileUp","button")+btn("new","New project","Plus","primary"))
+  for(const el of $$("[data-load]"))el.onclick=async()=>{
+    try{
+      const r=rows[el.dataset.load]
+      await replaceFrom(()=>api("load?key="+r.key+(r.recovery?"&recovery=1":"")),"Opening project",
+        doc=>openDoc(doc,r.key,r.recovery?"Recovered":"Saved"))
+    }catch(err){fail(err)}
+  }
+}
+actions.starter=()=>replaceFrom(()=>api("starter"),"Opening Alder Rest",data=>openDoc(data.project))
+const field=(id,label,value,attrs="")=>'<label>'+label+'<input id="'+id+'" value="'+escape(value)+'" required '+attrs+'></label>'
+const number=(id,label,value,min,max)=>field(id,label,value,'type="number" min="'+min+'" max="'+max+'"')
+for(const mode of ["new","settings","duplicate"])actions[mode]=async()=>{
+  await save(true)
+  const create=mode==="new", copy=mode==="duplicate", d=s.world.doc
+  const grounds=["blends_natural_01_32","blends_natural_01_16","blends_natural_01_48","blends_natural_01_0","blends_street_01_80"]
+  modal(create?"New project":copy?"Save a copy":"Project settings",
+    '<form id="settings"><div class="row">'+field("name","Map name",create?"New Town":d.name+(copy?" Copy":""),'maxlength="60"')+
+    field("modId","Mod ID",create?"ZM_NewTown":d.id+(copy?"_Copy":""),'maxlength="63"')+'</div>'+
+    '<div class="row">'+number("cx","First cell X",d.origin[0],0,999)+number("cy","First cell Y",d.origin[1],0,999)+'</div>'+
+    (create?'<div class="row">'+number("cols","Columns",1,1,4)+number("rows","Rows",1,1,4)+'</div>'+
+      '<label>Ground<select id="ground">'+grounds.map(id=>option(id,byId.get(id)?.label||id)).join("")+'</select></label>':"")+
+    '</form><p style="margin-top:12px">Each Build 42 cell covers 256 × 256 tiles. An exported map replaces the cells at these coordinates.</p>',
+    btn("close","Cancel",null,"button")+'<button type="submit" form="settings" class="primary">'+(create?"Create project":copy?"Save copy":"Apply")+'</button>')
+  if(!create&&d.vanilla){
+    $("#cx").disabled=$("#cy").disabled=true
+    $("#settings").nextElementSibling.textContent="Source coordinates are locked. This project is a separate copy. Saving and exporting leave the game files unchanged."
+  }
+  $("#name").select()
+  if(create)$("#name").oninput=()=>$("#modId").value="ZM_"+$("#name").value.replace(/[^a-zA-Z0-9]/g,"")
+  $("#settings").onsubmit=async e=>{
+    e.preventDefault()
+    const name=$("#name").value.trim(), id=$("#modId").value.trim(), origin=[+$("#cx").value,+$("#cy").value]
+    const doc=create?newWorld(name,id,origin,[+$("#cols").value,+$("#rows").value],$("#ground").value):{...d,name,id,origin}
+    const form=e.currentTarget
+    try{
+      await api("validate",doc)
+      if(!dialog.open||!form.isConnected||s.world.doc!==d)return
+      if(create||copy){
+        openDoc(doc,fresh(),"New project")
+        if(copy)await save()
+      }else{
+        dialog.close();s.world.begin("Project settings")
+        for(const f of ["name","id","origin"])s.world.assign(f,doc[f])
+        s.world.commit()
+      }
+    }catch(err){fail(err)}
+  }
+}
+function download(blob,name){
+  const a=document.createElement("a")
+  a.href=URL.createObjectURL(blob);a.download=name;a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+}
+const termsLink='<a href="https://projectzomboid.com/blog/support/terms-conditions/" target="_blank" rel="noopener noreferrer">Indie Stone Terms</a>'
+const credit='<p class="game-credit">Thanks to The Indie Stone for creating Project Zomboid '+
+  '(<a href="https://projectzomboid.com/" target="_blank" rel="noopener noreferrer">https://projectzomboid.com/</a>), '+
+  'which made this possible. This is an unofficial fan production for non-commercial purposes made under the '+termsLink+'.</p>'
+function distributionWarning(kind){
+  const detail={
+    map:"This project includes vanilla map data. The Native ZIP contains complete cells. Playable ZIPs can include unchanged game files.",
+    source:"This download includes the vanilla map layout alongside your edits.",
+    biome:"These packages use biome data from the installed vanilla map."
+  }[kind]
+  return '<div class="distribution-warning" role="note"><strong>Before sharing vanilla map data</strong>'+
+    detail+' Check the '+termsLink+' and confirm your right to redistribute the contents before sharing or uploading to the Workshop.</div>'
+}
+async function downloadSource(button,editable){
+  const doc=s.world.doc
+  const saveFile=async confirmation=>{
+    const blob=editable?await api("editable",doc,true):new Blob([JSON.stringify(doc)])
+    if(confirmation&&(!confirmation.isConnected||!dialog.open))return
+    download(blob,doc.id+(editable?"-source.zip":".zmap"))
+  }
+  // The export dialog already displays the warning next to its Editable ZIP action.
+  if(!doc.vanilla||button.closest("dialog"))return saveFile()
+  const title=editable?"Export editable ZIP":"Download .zmap"
+  modal(title,distributionWarning("source")+'<p>Downloading saves a copy locally. Nothing is uploaded.</p>',
+    btn("close","Cancel",null,"button")+'<button class="primary" id="save-source">'+title+'</button>')
+  const saveButton=$("#save-source")
+  saveButton.onclick=async()=>{
+    saveButton.disabled=true
+    try{
+      await saveFile(saveButton)
+      if(saveButton.isConnected)dialog.close()
+    }catch(err){
+      if(saveButton.isConnected&&dialog.open)fail(err)
+    }finally{saveButton.disabled=false}
+  }
+}
+actions.backup=button=>downloadSource(button,false)
+actions.editable=button=>downloadSource(button,true)
+actions.import=async()=>{await save(true);$("#upload").click()}
+$("#upload").onchange=async e=>{
+  const file=e.target.files[0];e.target.value=""
+  if(!file)return
+  await replaceFrom(()=>api("import?name="+encodeURIComponent(file.name),file),"Importing map",({project,warnings})=>{
+    openDoc(project,fresh(),"Imported")
+    if(warnings.length)modal("Import notes","<p>Keep your original source files. Some items could only be imported in part.</p>"+log(warnings),btn("close","Continue",null,"primary"))
+  })
+}
+
+// Tile library. Only request thumbnail pages visible in the scrolling panel.
+const categories=["Quick picks","All tiles","Favorites","Recent"]
+const stored=key=>{try{return JSON.parse(localStorage.getItem(key))||[]}catch{return []}}
+const favorites=new Set(stored("favorites"))
+let recent=stored("recent"), results=[], shown=0, iconFrame
+const visiblePics=new Set()
+const observer=new IntersectionObserver(entries=>{
+  for(const e of entries){
+    if(e.isIntersecting){visiblePics.add(e.target);tex.icon(e.target,e.target.dataset.pic)}
+    else visiblePics.delete(e.target)
+  }
+},{root:$("#library"),rootMargin:"100px"})
+function imagesLoaded(thumb){
+  if(!thumb)return view.dirty(true)
+  if(!iconFrame)iconFrame=requestAnimationFrame(()=>{
+    iconFrame=null
+    for(const el of visiblePics)tex.icon(el,el.dataset.pic)
+    const current=$("#activeTile canvas")
+    if(current)tex.icon(current,s.tile)
+    forest?.icons()
+    orientation()
+    tex.trimSheets()
+  })
+}
+function library(reset=false){
+  const cat=$("#category").value
+  const text=$("#search").value.trim().toLowerCase().split(/\s+/)
+  const group=categories.includes(cat)?null:cat
+  if(reset){
+    $("#sheets").hidden=!group&&cat!=="All tiles"
+    $("#sheet").innerHTML=option("","All tilesets")+Object.entries(catalog).filter(([,m])=>!group||group===m.category)
+      .map(([name,m])=>option(name,m.label+" · "+name)).join("")
+  }
+  const sheet=$("#sheet").value
+  const list=cat==="Quick picks"&&!text[0]?picks:cat==="Favorites"?[...favorites]:cat==="Recent"?recent:null
+  results=(list?list.map(id=>byId.get(id)).filter(Boolean):index)
+    .filter(t=>(!group||t.cat===group)&&(!sheet||t.id===sheet+"_"+t.n)&&text.every(term=>t.terms.includes(term)))
+  $("#tilecount").textContent=results.length.toLocaleString()+" tiles"
+  toggle("favorites",cat==="Favorites");toggle("recent",cat==="Recent")
+  observer.disconnect();visiblePics.clear()
+  $("#tiles").innerHTML=results.length?"":'<small style="grid-column:1/-1;padding:10px;">'+
+    (cat==="Favorites"?"Star a tile to keep it here.":cat==="Recent"?"Pick a tile to add it here.":"No matching tiles.")+'</small>'
+  $("#library").scrollTop=shown=0
+  more()
+}
+const pic=id=>'<canvas data-pic="'+escape(id)+'" width="136" height="112"></canvas>'
+function more(){
+  const items=results.slice(shown,shown+72)
+  shown+=items.length
+  for(const t of items){
+    const b=document.createElement("button")
+    b.className="tile"+(t.id===s.tile?" chosen":"")
+    b.title=t.label+"\n"+t.id;b.dataset.id=t.id
+    b.innerHTML=pic(t.id)+"<span>"+escape(t.label)+"</span>"+(favorites.has(t.id)?ico("Star"):"")
+    b.onclick=()=>choose(t.id)
+    $("#tiles").append(b);observer.observe(b.firstChild)
+  }
+  $("#more").hidden=shown>=results.length
+}
+$("#more").onclick=more
+$("#category").onchange=()=>library(true)
+$("#sheet").onchange=()=>library()
+$("#search").oninput=()=>library()
+for(const id of ["favorites","recent"])actions[id]=()=>{
+  const name=id==="recent"?"Recent":"Favorites"
+  $("#category").value=$("#category").value===name?"Quick picks":name
+  $("#search").value="";library(true)
+}
+actions.star=()=>{
+  if(favorites.has(s.tile))favorites.delete(s.tile);else favorites.add(s.tile)
+  localStorage.setItem("favorites",JSON.stringify([...favorites]))
+  library();inspector()
+}
+function choose(id,layer=suggestLayer(id,catalog)){
+  s.tile=id;s.layer=layer
+  recent=[id,...recent.filter(v=>v!==id)].slice(0,48)
+  localStorage.setItem("recent",JSON.stringify(recent))
+  for(const el of $$(".tile"))el.classList.toggle("chosen",el.dataset.id===id)
+  if(!["line","rect","fill","brush"].includes(s.tool))setTool("brush")
+  refresh()
+}
+function inspector(){
+  const f=tex.frame(s.tile), t=byId.get(s.tile)
+  $("#activeTile").innerHTML=pic(s.tile)+'<div class="grow"><b>'+escape(t?.label||"Missing tile")+'</b><small>'+escape(t?.cat||f.sheet)+'</small></div>'+btn("star","","Star",favorites.has(s.tile)?"on":"","Toggle favorite")
+  tex.icon($("#activeTile canvas"),s.tile)
+  const props=Object.entries(f.props).filter(([k])=>!["CustomName","GroupName"].includes(k))
+  $("#inspector").innerHTML=prop("Tile",s.tile)+prop("On layer",(s.world.counts[active()]||0).toLocaleString()+" tiles")+
+    props.slice(0,2).map(([k,v])=>prop(k,v||"Yes")).join("")+btn("details","Tile properties","ChevronRight")
+}
+actions.details=()=>{
+  const f=tex.frame(s.tile)
+  modal("Tile properties",prop("Sprite ID",s.tile)+prop("Suggested layer",layerName(suggestLayer(s.tile,catalog)))+
+    (f.meta?.defined?"":'<p class="warn">No matching game tile definition.</p>')+
+    '<div class="list">'+Object.entries(f.props).map(([k,v])=>prop(k,v||"Yes")).join("")+'</div>',btn("close","Done",null,"button"))
+}
+
+// Canvas controls and tools. One drag, including a multi-cell stroke, is one undo step.
+const tools={
+  select:["SquareDashed","Select","V","Drag a rectangle to copy or limit a fill"],
+  zones:["SquareMousePointer","Select zones","Z","Click a zone · Click again to cycle · Delete to remove · Esc to clear"],
+  pan:["Hand","Pan","H","Drag anywhere to move the view"],
+  brush:["Paintbrush","Brush","B","Drag to paint · Alt to sample · Space to pan"],
+  forest:["TreePine","Forest brush","W","Drag to scatter · [ ] size · V to select an area · Space to pan"],
+  erase:["Eraser","Eraser","E","Erase on the current layer"],
+  fill:["PaintBucket","Fill","K","Fill matching connected tiles inside the selection"],
+  line:["MoveDiagonal2","Line","L","Drag a straight line"],
+  rect:["Square","Rectangle","U","Drag to paint a filled rectangle"],
+  road:["Route","Road","T","Drag to lay asphalt and a navigation zone"],
+  room:["HousePlus","Room","M","Drag the room’s inner footprint"],
+  spawn:["MapPin","Player spawn","P","Click to place the player start"],
+  pick:["Pipette","Sample","I","Click a square to pick its top visible tile"]
+}
+const glyphs={Floor:"Layers",FloorOverlay:"Blend",Walls:"BrickWall",Frames:"PanelsTopLeft",Doors:"DoorClosed",
+  Windows:"AppWindow",Furniture:"Sofa",Furniture2:"Boxes",Vegetation:"Sprout",Roof:"House"}
+function setTool(tool){
+  if(s.tool==="zones")zones.clear()
+  if(s.tool==="forest"&&tool!=="forest")forest.leave()
+  s.tool=tool;s.paste=null
+  canvas.dataset.tool=tool
+  for(const el of $$("[data-toolbutton]")){
+    const on=el.dataset.toolbutton===tool
+    el.classList.toggle("on",on);el.setAttribute("aria-pressed",String(on))
+  }
+  $("#toolstatus").textContent=tools[tool][1];$("#hint").textContent=tools[tool][3]
+  const options=$("#options")
+  if(["road","brush","erase"].includes(tool)){
+    const road=tool==="road", field=road?"roadSize":"size",max=road?20:16
+    options.innerHTML=(road?"Road width":"Size")+'<input aria-label="Size slider" type="range"><input aria-label="Tile width" type="number"> tiles'
+    const inputs=$$("#options input")
+    for(const input of inputs){
+      input.min=1;input.max=max;input.value=s[field]
+      input.oninput=()=>{
+        if(!input.value)return
+        s[field]=clamp(Math.round(+input.value),1,max)
+        for(const el of inputs)if(el!==input)el.value=s[field]
+        view.dirty()
+      }
+      input.onchange=()=>input.value=s[field]
+    }
+  }else if(tool==="forest"){
+    forest.enter(options)
+  }else if(tool==="zones"){
+    s.selection=null
+    $("#selection").hidden=true
+    zones.enter(options)
+  }else if(tool==="room"){
+    options.innerHTML='Room type<select aria-label="Room type">'+["livingroom","bedroom","bathroom","kitchen","garage","storage","office","hall","shed","laundry"].map(v=>option(v)).join("")+'</select>'+btn("objects","Objects","Settings2")
+    const sel=$("#options select");sel.value=s.room;sel.onchange=()=>s.room=sel.value
+  }else options.textContent=tools[tool][1]
+  view.dirty()
+}
+function refresh(){
+  // Some other tools create a tile selection directly, e.g. Go to a room issue.
+  if(s.tool==="zones"&&s.selection)setTool("select")
+  zones.sync()
+  forest.sync()
+  $("#floor").textContent=s.floor
+  orientation()
+  $('[data-action="down"]').disabled=s.floor===s.world.minZ
+  $('[data-action="up"]').disabled=s.floor===s.world.maxZ
+  $('[data-action="undo"]').disabled=!s.world.undoStack.length
+  $('[data-action="redo"]').disabled=!s.world.redoStack.length
+  $("#layers").innerHTML=s.world.layers.slice().reverse().map(l=>{
+    const locked=s.locked.has(l),off=s.hidden.has(l)
+    return '<div data-layer="'+l+'" class="layer'+(s.layer===l?" active":"")+(off?" off":"")+'">'+
+      btn("eye","",off?"EyeOff":"Eye","eye",(off?"Show ":"Hide ")+layerName(l))+
+      btn("choose",layerName(l),glyphs[l]||"SquareStack","choose",layerName(l)+" · "+(s.world.counts[s.floor+"_"+l]||0)+" placed")+
+      btn("lock","",locked?"Lock":"LockOpen","lock"+(locked?" held":""),(locked?"Unlock ":"Lock ")+layerName(l))+'</div>'
+  }).join("")
+  const layers=$("#layers")
+  if(layers.dataset.current!==s.layer){
+    layers.dataset.current=s.layer
+    $(".layer.active").scrollIntoView({block:"nearest"})
+  }
+  for(const key of ["grid","cut","labels","iso"])toggle(key,view[key])
+  toggle("single",view.separate);toggle("plan",!view.iso)
+  $("#selection").hidden=!s.selection
+  if(s.selection)$("#selection").innerHTML=s.selection.slice(2).join(" × ")+
+    btn("copy","","Copy","","Copy layer")+btn("cutTiles","","Scissors","","Cut layer")+
+    btn("delete","","Trash2","","Erase on layer")+btn("clear","","X","","Deselect")
+  inspector();view.dirty()
+}
+function status(){
+  const [x,y]=s.cursor||[Math.floor(view.x),Math.floor(view.y)]
+  const [a,b]=s.world.absolute(x,y)
+  const write=(el,value)=>{if(el.textContent!==value)el.textContent=value}
+  write($("#zoom"),Math.round(view.scale/1.28)+"%")
+  write($("#pos"),"X "+a+"   Y "+b+"   Z "+s.floor)
+  write($("#cell"),"Cell "+Math.floor(a/256)+", "+Math.floor(b/256))
+}
+const flip=(set,name)=>set.has(name)?set.delete(name):set.add(name)
+for(const a of ["choose","eye","lock"])actions[a]=el=>{
+  const l=el.closest(".layer").dataset.layer
+  if(a==="choose")s.layer=l
+  else flip(a==="eye"?s.hidden:s.locked,l)
+  refresh()
+}
+actions.reveal=()=>{s.hidden.clear();refresh()}
+for(const k of ["grid","cut","labels","single"])actions[k]=()=>{
+  const prop=k==="single"?"separate":k
+  view[prop]=!view[prop];refresh()
+}
+for(const side of ["left","right"]){
+  const pane=$("."+side)
+  actions[side]=()=>{
+    if(matchMedia("(max-width:"+(side==="left"?740:940)+"px)").matches){
+      pane.hidden=false;pane.classList.toggle("open")
+    }else pane.hidden=!pane.hidden
+  }
+  const handle=pane.querySelector(".resize")
+  handle.onpointerdown=e=>handle.setPointerCapture(e.pointerId)
+  handle.onpointermove=e=>{
+    if(handle.hasPointerCapture(e.pointerId))document.documentElement.style.setProperty("--"+side,
+      clamp(side==="left"?e.clientX:innerWidth-e.clientX,204,Math.min(470,innerWidth*.4))+"px")
+  }
+}
+actions.iso=()=>{view.iso=true;refresh()}
+actions.plan=()=>{view.iso=false;refresh()}
+actions.home=()=>{view.home();refresh()}
+actions.fit=()=>view.fit()
+actions.minus=()=>view.zoom(1/1.25)
+actions.plus=()=>view.zoom(1.25)
+actions.actual=()=>view.zoom(128/view.scale)
+actions.up=()=>{s.floor=clamp(s.floor+1,s.world.minZ,s.world.maxZ);refresh()}
+actions.down=()=>{s.floor=clamp(s.floor-1,s.world.minZ,s.world.maxZ);refresh()}
+actions.undo=()=>s.world.history()
+actions.redo=()=>s.world.history(true)
+actions.clear=()=>{
+  s.selection=null;s.paste=null
+  if(s.tool==="zones"){zones.clear();return}
+  setTool(s.tool);refresh()
+}
+function go(x,y,z){
+  s.floor=z;view.center(x+.5,y+.5);view.scale=clamp(view.scale,40,128);refresh();dialog.close()
+}
+actions.goto=()=>{
+  const [ox,oy]=s.world.absolute(0,0)
+  modal("Go to world tile",'<p>Enter absolute tile coordinates in the game world.</p><form class="row" id="location">'+
+    number("gx","X",ox+Math.floor(view.x),ox,ox+s.world.width-1)+number("gy","Y",oy+Math.floor(view.y),oy,oy+s.world.height-1)+
+    number("gz","Floor",s.floor,s.world.minZ,s.world.maxZ)+'</form>','<button class="primary" form="location">Go to tile</button>')
+  $("#location").onsubmit=e=>{e.preventDefault();go(+$("#gx").value-ox,+$("#gy").value-oy,+$("#gz").value)}
+}
+
+function canPaint(layer=s.layer){
+  if(s.locked.has(layer)||s.hidden.has(layer))throw Error(layerName(layer)+" is locked or hidden.")
+}
+function transaction(label,fn){
+  s.world.begin(label)
+  try{fn();s.world.commit()}catch(err){s.world.cancel();view.dirty();fail(err)}
+}
+actions.copy=()=>{
+  if(!s.selection)throw Error("Select an area first with V.")
+  const [a,b,w,h]=s.selection
+  if(w*h>131072)throw Error("Copy a smaller area.")
+  const tiles=[]
+  for(const [x,y] of points(s.selection)){
+    const t=s.world.tile(active(),x,y)
+    if(t)tiles.push([x-a,y-b,t])
+  }
+  if(!tiles.length)throw Error("No tiles on the selected layer.")
+  clipboard={w,h,tiles,layer:s.layer}
+  notice("Copied "+tiles.length+" tiles · Ctrl+V to paste")
+}
+actions.delete=()=>{
+  if(s.tool==="zones")return actions.zoneDelete()
+  if(s.tool==="forest")return notice("Choose Erase and apply the forest brush to remove only foliage.")
+  if(!s.selection)throw Error("Select an area first with V.")
+  canPaint()
+  transaction("Erase area",()=>s.world.paint(active(),s.selection,null))
+}
+actions.cutTiles=()=>{
+  if(s.tool==="forest")return notice("Switch to a tile tool to cut the current layer.")
+  canPaint();actions.copy();actions.delete()
+}
+actions.paste=()=>{
+  if(!clipboard)throw Error("Copy an area first.")
+  canPaint(clipboard.layer);s.layer=clipboard.layer
+  setTool("brush")
+  s.selection=null;s.paste=clipboard
+  $("#hint").textContent="Click to paste · Esc to cancel"
+  refresh()
+}
+const local=(e,el=canvas)=>{const r=el.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
+const cell=e=>view.unproject(...local(e)).map(Math.floor)
+function road(a,b){
+  const [x,y]=a,[u,v]=b,w=s.roadSize,o=Math.floor(w/2)
+  return s.world.clipped(Math.abs(u-x)>=Math.abs(v-y)?
+    [Math.min(u,x),y-o,Math.abs(x-u)+1,w]:[x-o,Math.min(y,v),w,Math.abs(y-v)+1])
+}
+function stroke(a,b){
+  const n=s.size,o=Math.floor(n/2)
+  for(const [x,y] of line(a,b))s.world.paint(active(),[x-o,y-o,n,n],drag.tool==="erase"?null:s.tile)
+}
+function cancelDrag(){
+  if(drag?.tool==="forest")forest.cancel()
+  drag=null;s.preview=null;s.world.cancel()
+  canvas.classList.remove("panning");view.dirty()
+}
+canvas.oncontextmenu=e=>e.preventDefault()
+canvas.onpointerdown=e=>{
+  if(!view||drag||e.button>2)return
+  e.preventDefault();canvas.focus({preventScroll:true})
+  const p=cell(e),[x,y]=p,world=s.world
+  const tool=e.button||space?"pan":e.altKey?"pick":s.paste?"paste":s.tool
+  if(tool!=="pan"&&!world.inside(x,y)){
+    if(tool==="zones")zones.clear()
+    return
+  }
+  try{
+    if(tool==="pick"){
+      for(const l of world.layersAt(x,y,s.floor).slice().reverse()){
+        const id=world.tile(s.floor+"_"+l,x,y)
+        if(id&&!s.hidden.has(l)){choose(id,l);return}
+      }
+      return notice("No visible tile on this floor.")
+    }
+    if(tool==="zones")return zones.pick(x,y)
+    if(tool==="spawn")return transaction("Spawn",()=>world.assign("spawn",[x,y,s.floor]))
+    if(tool==="road"&&s.floor)throw Error("Roads belong on floor 0.")
+    if(!["select","pan","room","forest"].includes(tool))canPaint(tool==="road"?"Floor":s.layer)
+    if(tool==="fill")return transaction("Fill",()=>world.fill(active(),x,y,s.tile,s.selection))
+    if(tool==="paste"){
+      const {w,h,tiles}=s.paste
+      if(!world.inside(x+w-1,y+h-1))throw Error("The pasted area extends beyond the map.")
+      transaction("Paste",()=>{for(const [i,j,id] of tiles)world.set(active(),x+i,y+j,id)})
+      s.selection=[x,y,w,h];setTool("select");refresh();return
+    }
+    canvas.setPointerCapture(e.pointerId)
+    drag={id:e.pointerId,start:p,tool,origin:view.unproject(...local(e))}
+    if(tool==="pan")canvas.classList.add("panning")
+    else if(tool==="forest"){
+      world.begin("Forest brush")
+      forest.start()
+    }else if(["brush","erase"].includes(tool))world.begin(tools[tool][1])
+    move(e)
+  }catch(err){cancelDrag();fail(err)}
+}
+function move(e){
+  if(!view||drag&&drag.id!==e.pointerId)return
+  let p=cell(e)
+  if(drag){
+    const {start,last,tool,origin}=drag
+    p=[clamp(p[0],0,s.world.width-1),clamp(p[1],0,s.world.height-1)]
+    if(tool==="pan"){
+      const cur=view.unproject(...local(e))
+      view.center(view.x+origin[0]-cur[0],view.y+origin[1]-cur[1]);s.cursor=null;return
+    }
+    if(last&&last[0]===p[0]&&last[1]===p[1])return
+    if(tool==="brush"||tool==="erase"){stroke(last||p,p);view.dirty()}
+    if(tool==="forest"){
+      try{forest.move(last,p)}catch(error){cancelDrag();fail(error);return}
+    }
+    if(tool==="line")s.preview={line:[start,p]}
+    if(["room","select","rect"].includes(tool))s.preview=rect(start,p)
+    if(tool==="road")s.preview=road(start,p)
+    drag.last=p
+  }else if(p[0]===s.cursor?.[0]&&p[1]===s.cursor[1])return
+  s.cursor=p;view.dirtyPreview()
+}
+canvas.onpointermove=move
+canvas.onpointerup=e=>{
+  if(!drag||drag.id!==e.pointerId)return
+  move(e)
+  if(!drag)return
+  const {start,last,tool}=drag,box=s.preview,world=s.world
+  drag=null;s.preview=null;canvas.classList.remove("panning")
+  if(tool==="select"){s.selection=box;refresh()}
+  else if(tool==="forest"){world.commit();forest.finish()}
+  else if(tool!=="pan")transaction(tools[tool][1],()=>{
+    if(tool==="rect")world.paint(active(),box,s.tile)
+    if(tool==="line")for(const [x,y] of line(start,last))world.set(active(),x,y,s.tile)
+    if(tool==="road"){
+      world.paint("0_Floor",box,"blends_street_01_80")
+      world.assign("roads",[...world.doc.roads,box])
+    }
+    if(tool==="room"){
+      const [x,y,w,h]=box
+      world.assign("rooms",appendRooms(world,world.doc.rooms,[{name:s.room,x,y,w,h,z:s.floor}]))
+      if(world.doc.vanilla)notice("Room added · Edit → Map objects to attach it to a building")
+    }
+  })
+  view.dirty()
+}
+canvas.onlostpointercapture=e=>{if(drag?.id===e.pointerId)cancelDrag()}
+canvas.onpointerleave=()=>{if(view&&!drag&&s.cursor){s.cursor=null;view.dirtyPreview()}}
+canvas.onwheel=e=>{
+  e.preventDefault()
+  if(!drag)view.zoom(Math.exp(clamp(-e.deltaY*.0018,-.65,.65)),...local(e))
+}
+mini.onpointerdown=e=>{mini.setPointerCapture(e.pointerId);mini.onpointermove(e)}
+mini.onlostpointercapture=()=>view.dirty()
+mini.onpointermove=e=>{
+  if(!mini.hasPointerCapture(e.pointerId))return
+  const [x,y]=local(e,mini)
+  view.center((x-view.miniX)/view.miniScale,(y-view.miniY)/view.miniScale)
+}
+
+// Preflight, build progress, package downloads and isolated play.
+for(const mode of ["check","test","export"])actions[mode]=async()=>{
+  if(job?.working&&mode!=="check")return actions.results()
+  const doc=s.world.doc,rev=s.world.revision
+  const issues=await api("validate",doc)
+  if(doc!==s.world.doc||rev!==s.world.revision)return
+  const errors=issues.filter(i=>i.level==="error").length
+  $("#status").textContent=errors?errors+(errors===1?" error":" errors"):issues.length?issues.length+(issues.length===1?" warning":" warnings"):"Valid"
+  const report=issues.length?'<div class="log">'+issues.map((i,n)=>'<div class="'+(i.level==="error"?"error":"warn")+'">'+
+    escape(i.message)+(i.pos?'<button data-jump="'+n+'">Go to tile</button>':'')+'</div>').join("")+'</div>':'<p class="good">All project checks passed.</p>'
+  modal({check:"Project validation",test:"Playtest in Project Zomboid",export:"Export map"}[mode],
+    '<p><b>'+escape(doc.name)+'</b> · '+escape(doc.id)+'</p>'+
+    (doc.vanilla&&mode==="export"?distributionWarning("map"):"")+
+    prop("Cells",doc.size.join(" × ")+" at "+doc.origin.join(", "))+
+    prop("Spawn",s.world.absolute(...doc.spawn).join(", ")+" · Floor "+doc.spawn[2])+prop("Rooms",doc.rooms.length)+
+    '<h3>Validation</h3>'+report+(mode==="test"?'<p>Build the mod first. You can then launch a separate offline game profile for a new save.</p>':
+    mode==="export"?'<p>The build includes a local mod and a private Workshop package. Nothing is uploaded.</p>':""),
+    (mode==="export"?btn("editable","Editable ZIP","FileArchive","button"):"")+
+    (job?btn("results","Last build",null,"button"):"")+
+    (mode==="check"||errors?btn("close","Close",null,"button"):btn("build",mode==="test"?"Build for playtest":"Build mod","Boxes","primary")))
+  for(const b of $$("[data-jump]"))b.onclick=()=>go(...issues[b.dataset.jump].pos)
+}
+actions.build=async()=>{
+  if(job?.working)return actions.results()
+  const w=s.world,rev=w.revision,source=current
+  const b=$('[data-action="build"]')
+  b.disabled=true
+  try{
+    const {key}=await api("build",w.doc)
+    job={key,source,rev,working:true}
+    if(dialog.open&&b.isConnected)actions.results()
+    poll(job)
+  }finally{b.disabled=false}
+}
+function displayJob(){
+  const r=job.data
+  const info=r?.result
+  let body=log(r?.messages||["Preparing build…"])
+  let buttons=""
+  if(job.working)body+='<div class="progress"></div><p>You can keep editing while the mod builds.</p>'
+  else if(r?.status==="done"){
+    // Last build may belong to a different document than the one currently open.
+    if(info.native||info.vanillaBiome)body=distributionWarning(info.native?"map":"biome")+body
+    body+='<h3 class="good">'+escape(info.map)+' is ready</h3>'+prop("Cells",info.cells)+prop("Squares",info.squares.toLocaleString())+
+      prop("Spawn",info.spawn.join(", "))+'<p><small>'+escape(r.path)+'</small></p>'
+    if(info.native)body+=prop("Native files unchanged",info.native.identical+" / "+info.native.total)+
+      prop("Squares edited",info.native.edits)+prop("Original files","Verified intact")
+    if(info.heatChanges?.chunks){
+      const {chunks,peak}=info.heatChanges
+      body+='<div id="heat-changes">'+prop("Zombie heat",chunks+(chunks===1?" chunk":" chunks")+" changed · Peak "+peak+"/255")+'</div>'
+      if(peak>=32)body+='<p class="warn">Very high heat across many chunks can spawn thousands of zombies and slow the game.</p>'
+      body+='<p>Start a new save to test the heat changes.</p>'
+    }
+    const stale=job.source!==current||job.rev!==s.world.revision
+    if(stale)body+='<p class="warn">This build is an earlier snapshot. Build again to include your current project.</p>'
+    buttons='<a class="button" href="/api/file?key='+job.key+'" download>Local ZIP</a>'+
+      '<a class="button" href="/api/file?key='+job.key+'&amp;workshop=1" download>Workshop ZIP</a>'
+    if(info.vehicleDistributions)body+=prop("Custom vehicle distributions",info.vehicleDistributions)
+    if(info.native){
+      if(info.companions?.editedZones){
+        const {editedZones,editedReferenceOnly}=info.companions
+        if(editedZones>editedReferenceOnly)body+=prop("Vanilla zones updated in game",editedZones-editedReferenceOnly)
+        if(editedReferenceOnly)body+=prop("Edited references (editor only)",editedReferenceOnly)
+      }
+      if(info.companions?.removedZones){
+        const {removedZones,removedReferenceOnly}=info.companions
+        if(removedZones>removedReferenceOnly)body+=prop("Vanilla zones removed in game",removedZones-removedReferenceOnly)
+        if(removedReferenceOnly)body+=prop("Hidden references (editor only)",removedReferenceOnly)
+      }
+      if(info.roomChanges){
+        const {added,removed,updated}=info.roomChanges
+        body+='<div id="room-changes">'+prop("Buildings",added+" added · "+updated+" updated · "+removed+" removed")+'</div>'
+        if(added+updated+removed)body+='<p>Both playable ZIPs include a Lua room update. Start a new save for these changes.</p>'
+      }
+      buttons='<a class="button" href="/api/file?key='+job.key+'&amp;native=1" download>Native ZIP</a>'+buttons
+    }
+    if(r.launched)body+='<p class="good">Started Project Zomboid in a separate offline profile.</p><p>Start a new solo game and choose '+escape(info.map)+'.</p><small>'+escape(r.launched.path)+'</small>'
+    else if(!stale){
+      body+='<p>Launch opens a fresh offline profile. Start a new solo game and select '+escape(info.map)+'.</p>'
+      buttons+=btn("launch","Launch game","Play","primary")
+    }
+  }else body+='<p class="error">'+escape(r?.error||"Build failed.")+'</p>'
+  modal(job.working?"Building map":info?"Build verified":"Build failed",'<section id="job">'+body+'</section>',buttons)
+}
+actions.results=()=>{
+  if(!job)throw Error("No builds in this session.")
+  displayJob()
+}
+async function poll(target){
+  while(target.working){
+    try{target.data=await api("job?key="+target.key)}
+    catch(err){target.data={status:"failed",error:err.message}}
+    target.working=target.data.status==="working"
+    if(dialog.open&&$("#job"))displayJob()
+    else if(!target.working)notice(target.data.status==="done"?"Build verified · File → Last build":"Build failed · File → Last build",target.data.status==="failed")
+    if(target.working)await new Promise(resolve=>setTimeout(resolve,650))
+  }
+}
+actions.launch=async el=>{
+  if(job.source!==current||job.rev!==s.world.revision)throw Error("Build your current changes before launching.")
+  const selected=job
+  el.disabled=true
+  try{
+    selected.data.launched=await api("launch?key="+selected.key,{})
+    if(selected===job&&dialog.open&&el.isConnected)displayJob()
+  }finally{el.disabled=false}
+}
+
+const menus={
+  Map:[["atlas","Vanilla atlas & conflicts"],["source","Source and changes"],["reference","Reference zones"],null,
+    ["forestTool","Forest brush","W"],["buildings","Building designer…"],["prefabs","Prefab library"],["checkRooms","Check rooms"],["zoneTool","Select zones","Z"],["features","Zones and overlays…"],["loot","Loot preview…"],null,
+    ["modsettings","Mod details & dependencies…"],["custom","Add custom tileset…"]],
+  File:[["new","New project"],["projects","Open project","Ctrl+O"],["starter","Open Alder Rest"],["atlas","Import vanilla cells…"],["import","Import project or map…"],null,
+    ["save","Save","Ctrl+S"],["duplicate","Save a copy…"],["backup","Download .zmap"],["editable","Export editable ZIP"],null,
+    ["settings","Project settings…"],["check","Validate"],["export","Export mod…"],["results","Last build"]],
+  Edit:[["undo","Undo","Ctrl+Z"],["redo","Redo","Ctrl+Y"],null,["cutTiles","Cut layer area","Ctrl+X"],["copy","Copy layer area","Ctrl+C"],
+    ["paste","Paste","Ctrl+V"],["delete","Erase area","Del"],["clear","Deselect","Esc"],null,["objects","Map objects…"]],
+  View:[["iso","Isometric"],["plan","Top-down"],["grid","Tile grid","G"],["cut","Cutaway","C"],["labels","Map markers"],["single","Isolate floor"],null,
+    ["home","Center on spawn","Home"],["fit","Fit world","F"],["goto","Go to tile…"],["left","Toggle library"],["right","Toggle layers"],["help","Controls","?"]]
+}
+actions.help=()=>modal("Controls",credit+'<div class="list">'+Object.values(tools).map(([,name,k])=>prop(name,k)).join("")+
+  prop("Pan","Space + drag or right drag")+prop("Sample tile","Alt + click")+prop("Zoom","Wheel or + / −")+prop("Brush width","[ and ]")+
+  prop("Tile search","/")+prop("Change floor","Page Up / Page Down")+prop("Center on spawn","Home")+prop("Fit map","F")+
+  prop("Rotate / reverse","R / Shift+R")+prop("Mirror","X")+
+  prop("Cycle zones at a tile","Click again or [ / ]")+prop("Edit selected zone","Enter or pencil")+
+  prop("Delete zone or rectangle","Delete")+
+  prop("Whole room or connected heat","Shift + Delete")+
+  prop("Grid / cutaway","G / C")+prop("Cancel / deselect","Esc")+prop("Save / undo / redo","Ctrl + S / Z / Y")+
+  '</div><p>Picking a tile suggests a layer. Select a different layer to override it. Copy and erase affect only the active layer. Use a selection to limit bucket fills.</p>',btn("close","Done",null,"primary"))
+async function run(action,el){
+  menu.hidden=true
+  if(!view||drag)return
+  try{await actions[action](el)}catch(err){fail(err)}
+}
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-action],[data-menu],[data-toolbutton]")
+  if(!el||!view){menu.hidden=true;return}
+  if(el.dataset.menu){
+    const name=el.dataset.menu
+    if(!menu.hidden&&menu.dataset.name===name){menu.hidden=true;return}
+    menu.dataset.name=name
+    menu.innerHTML=menus[name].map(item=>{
+      if(!item)return "<hr>"
+      const text=item[0]==="delete"&&s.tool==="zones"?"Delete selected zone":item[1]
+      return '<button data-action="'+item[0]+'">'+text+'<small>'+(item[2]||"")+'</small></button>'
+    }).join("")
+    menu.style.left=el.getBoundingClientRect().left+"px";menu.hidden=false;return
+  }
+  menu.hidden=true
+  if(el.dataset.toolbutton)setTool(el.dataset.toolbutton)
+  else run(el.dataset.action,el)
+})
+document.addEventListener("pointerdown",e=>{if(!e.target.closest("#menu,[data-menu]"))menu.hidden=true})
+document.addEventListener("keydown",e=>{
+  if(dialog.open||!view)return
+  const k=e.key.toLowerCase()
+  if((e.ctrlKey||e.metaKey)&&k==="s"&&!drag){e.preventDefault();run(e.shiftKey?"duplicate":"save");return}
+  if(e.target.matches("input,select,textarea")){
+    if(["escape","enter"].includes(k))canvas.focus()
+    return
+  }
+  if(k==="escape"){
+    menu.hidden=true;cancelDrag();actions.clear();return
+  }
+  if(drag)return
+  const ctrl=e.ctrlKey||e.metaKey
+  if(s.tool==="zones"&&!ctrl&&!e.altKey){
+    const action={enter:"zoneEdit",delete:e.shiftKey?"zoneWhole":"zoneDelete","[":"zonePrev","]":"zoneNext"}[k]
+    if(action){e.preventDefault();if(!e.repeat||k!=="delete")run(action);return}
+  }
+  const shortcut=ctrl?{s:e.shiftKey?"duplicate":"save",n:"new",o:"projects",z:e.shiftKey?"redo":"undo",y:"redo",c:"copy",x:"cutTiles",v:"paste"}:
+    {delete:"delete",home:"home",pageup:"up",pagedown:"down",g:"grid",f:"fit",c:"cut","=":"plus","+":"plus","-":"minus","?":"help"}
+  if(shortcut[k]){e.preventDefault();run(shortcut[k]);return}
+  if(ctrl||e.altKey)return
+  if(k===" "){e.preventDefault();space=true;canvas.dataset.tool="pan";return}
+  if(k==="/"){e.preventDefault();if(s.tool==="forest")setTool("brush");$("#search").focus();$("#search").select();return}
+  if(k==="["||k==="]"){
+    if(s.tool==="forest"){forest.resize(k==="["?-1:1);return}
+    const input=$('#options input[type="range"]')
+    if(input){input.value=+input.value+(k==="["?-1:1);input.dispatchEvent(new Event("input"))}
+    return
+  }
+  for(const [tool,[,,hotkey]] of Object.entries(tools))if(hotkey.toLowerCase()===k)setTool(tool)
+})
+function endPan(){space=false;canvas.dataset.tool=s.tool}
+window.addEventListener("keyup",e=>{if(e.key===" ")endPan()})
+window.addEventListener("blur",()=>{endPan();if(drag)cancelDrag()})
+
+async function start(){
+  const [data,assets]=await Promise.all([api("starter"),api("catalog")])
+  if(data.layers.join()!==LAYERS.join())throw Error("Mismatched layer definitions.")
+  catalog=assets
+  index=createIndex(catalog);byId=new Map(index.map(t=>[t.id,t]))
+  tex=new Textures(catalog,imagesLoaded)
+  view=new Viewport(canvas,mini,s,tex)
+  view.onDraw=status
+  orientation=installTransforms({s,tex,catalog,choose,notice})
+  const context={s,view,tex,catalog,actions,modal,notice,refresh,transaction,setTool,btn,escape,prop,api,fail,
+    go,option,field,number,openDoc,replaceFrom,save}
+  installBuildings(context)
+  installRooms({...context,ico})
+  zones=installZoneTool({...context,canvas})
+  forest=installForest({...context,canvas,zones,ico})
+  author=installAuthor({...context,zones})
+  $("#tools").innerHTML=Object.entries(tools).map(([tool,[icon,label,k]])=>
+    '<button data-toolbutton="'+tool+'" aria-label="'+label+'" title="'+label+' ('+k+')">'+ico(icon)+'</button>').join("")
+  $("#category").innerHTML=[...categories,...[...new Set(index.map(t=>t.cat))].sort()].map(v=>option(v)).join("")
+  library(true)
+  openDoc(data.project)
+  $("#loading").hidden=true
+  window.mapper={state:s,view}
+  const files=await api("list")
+  if(files[0]?.recovery)notice("Recovery available · File → Open project")
+}
+start().catch(err=>{
+  $("#loading").hidden=false
+  $("#loading").textContent="Could not start the editor. "+err.message
+  console.error(err)
+})

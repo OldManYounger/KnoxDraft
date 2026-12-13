@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+/* Vehicle controls share the size and position fields of the zone editor. */
+.vehicle-editor{container:vehicle / inline-size;min-width:0}
+.vehicle-editor p{font-size:12px;line-height:1.45;margin:6px 0 9px}
+.vehicle-editor .vehicle-basic{display:grid;grid-template-columns:minmax(0,2fr) minmax(118px,1fr) auto;align-items:end;gap:10px}
+.vehicle-editor label.vehicle-check{display:flex;flex-direction:row;align-items:center;gap:7px;min-height:34px;cursor:pointer;color:var(--ink)}
+.vehicle-editor .vehicle-check input{width:15px;height:15px;margin:0;flex:none}
+.vehicle-editor .vehicle-check:has(:disabled){color:var(--muted);cursor:default}
+.vehicle-editor label.vehicle-toggle{color:var(--mint);width:fit-content;font-weight:600}
+#vehicle-advanced{background:#151b21;border:1px solid #35434a;border-radius:8px;min-width:0;padding:12px 13px 3px;margin:3px 0 7px}
+#vehicle-advanced legend{font-weight:600;color:var(--ink);padding:0 7px;font-size:13px}
+.vehicle-picker{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:7px}
+.vehicle-picker button{font-size:12px}
+#vehicle-add{background:var(--tint);color:var(--mint);border-color:#3b6c61}
+#vehicle-add:hover{background:#315a52}
+.vehicle-table{margin-top:8px}
+.vehicle-head,.vehicle-row{display:grid;grid-template-columns:minmax(0,1fr) 86px 70px 54px 26px;align-items:center;gap:7px;padding:3px}
+.vehicle-head{font-size:11px;color:var(--sub);font-weight:600}
+.vehicle-head span:nth-child(4),.vehicle-row output{text-align:right}
+.vehicle-head,#vehicle-rows{scrollbar-gutter:stable;overflow:auto}
+#vehicle-rows{max-height:180px}
+#vehicle-rows:empty:after{content:"Add at least one vehicle to the mix.";display:block;text-align:center;color:var(--sub);font-size:12px;padding:8px}
+#vehicle-rows input{height:29px;padding:3px 6px;font-size:12px}
+.vehicle-row button{padding:0;height:26px;font-size:18px}
+.vehicle-row button:hover{color:#ff9c9c;background:#422a31}
+.vehicle-row input,.vehicle-row output,.vehicle-rules input{font-variant-numeric:tabular-nums}
+.vehicle-row output{font-size:12px;color:var(--mint)}
+.vehicle-meta{display:flex;align-items:center;justify-content:space-between;gap:7px;color:var(--sub)}
+.vehicle-meta small,.vehicle-meta button{font-size:11px}
+.vehicle-meta button{color:var(--mint);padding:6px}
+#vehicle-advanced h3{border-top:1px solid var(--line);padding-top:8px;margin-top:5px}
+.vehicle-rules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px;margin:8px 0 3px}
+.vehicle-rules label{cursor:help}
+.vehicle-flags{display:flex;gap:0 24px;flex-wrap:wrap}
+#vehicle-spawnRate:disabled{opacity:.45}
+#vehicle-advanced .vehicle-check{min-height:28px;width:fit-content}
+@container vehicle (max-width:530px){
+  .vehicle-editor .vehicle-basic,.vehicle-rules{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .vehicle-editor .vehicle-basic label:first-child{grid-column:1/-1}
+  .vehicle-picker{grid-template-columns:1fr 1fr}
+  #vehicle-model{grid-column:1/-1}
+  .vehicle-head,.vehicle-row{grid-template-columns:minmax(0,1fr) 63px 52px 45px 22px;gap:4px}
+  .vehicle-meta{align-items:start}
+  #vehicle-rows input{padding:2px 4px}
+}

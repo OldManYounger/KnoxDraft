@@ -1,0 +1,38 @@
+# Buildings and prefabs
+
+## Build a house
+
+1. On empty ground, press **V** and select an 8 × 7 interior. Allow one more square along the east and south sides for exterior walls. Without a selection, the editor centers the plan in the viewport.
+2. Open **Buildings → Build**. Pick two storeys, one basement and **Divide rooms**. Use **Preview level** to inspect each floor. Orange marks doors, blue marks windows and striped tiles mark stairs.
+3. Adjust **World X** and **World Y** to position the northwest corner. Choose **Move spawn inside** to start in the ground-floor room. Click **Place building**.
+4. Use **Page Up** and **Page Down** to check the roof, rooms and stairs. Paint furniture onto the map with the normal tile tools. One **Ctrl+Z** reverses the entire placement, including changes to room definitions and spawn.
+
+The builder accepts interiors from 3 × 3 through 48 × 48. A staircase needs at least 5 × 5 and divided rooms need a width of six or more. Choose one to seven above-ground storeys and zero to two basement levels. A flat roof occupies the level above the highest room. Choosing **Open** leaves that level available for manual work.
+
+The tool builds rectangular rooms, a complete exterior, optional partitions, door and window cutouts with fixtures, stair flights, landings and an optional ceiling with a green or brown flat roof. It alternates the side of each stair flight so the next flight has solid footing. Keep the three tiles directly above each flight open. Painting a ground-floor tile into a basement opening fills the opening.
+
+## Protect existing work
+
+A normal placement paints the interior floor and clears ground detail and vegetation inside the structure. Existing construction can block placement. **Replace existing construction** clears covered tiles and fully enclosed room definitions on the affected levels. It refuses to cut through another room. Reveal and unlock affected layers first. A single room cannot span a cell edge.
+
+In a [fresh vanilla copy](vanilla.md#change-rooms-and-buildings), new houses and prefabs can share a cell with existing buildings. Use **Edit → Map objects** to modify rooms or attach a new room to an existing building. Keep each new structure inside one cell. Use an authored project for generated basements that require new ground openings.
+
+## Add an opening
+
+Select a single straight exterior wall tile with **V**. Open **Buildings → Openings**, choose a door, window or solid wall and click **Update wall**. The editor uses the selected floor, keeps the wall direction and finish, and changes the frame, glass and door together. This operation supports straight `walls_exterior_house_01` pieces from the builder. Keep the corner pieces intact.
+
+## Reuse a design
+
+1. Select the finished building and open **Buildings → Prefabs**.
+2. Enter a name and choose **Save selection**. The snapshot includes painted layers across all levels, ground openings and completely enclosed room rectangles. If the selection ends at a room's east or south edge, the outside wall strips are included automatically.
+3. Select another location and place the saved prefab. **Download** writes a portable `.prefab.json` file. Use **Import** to add that file in a different browser or on another editor port.
+
+The library lives in this browser's local storage for the editor address. Download important prefabs before clearing browser data. Prefabs can cover up to 128 × 128 squares, 100,000 painted tiles and 512 rooms. Uploaded JSON files can be up to 4 MiB. A prefab records the layout and sprite IDs. Install matching custom artwork separately. World metadata, gameplay zones, road areas and the original spawn remain with the project.
+
+## Review rooms and export
+
+**Buildings → Check rooms** checks rectangular overlap, cell boundaries, wall runs, doors and frames, window glass, floors and ceilings, entrance access and stair assemblies. Click a finding to center its floor and square. The checks use the standard editor layers and local tile flags. Review custom sprite stacks manually. The scan stops after 500,000 room squares or about 250 findings.
+
+Save a native `.zmap` before exporting. The editable source ZIP preserves ground voids, gameplay, dependencies, publication settings and vanilla source metadata. Authored projects allow levels −2 through 7. Vanilla projects allow −32 through 31 and extra ordered layers `Stack01` through `Stack32`. Missing vanilla artwork gets an unresolved image reference in the ZIP so tile IDs survive the trip. The original game resources are still needed to build those projects.
+
+For scripted checks run `node --test tests/buildings.test.mjs` and `python -m unittest discover -s tests -p test_interchange.py` in the repository root.

@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+#transforms,#transforms .orientation,#transforms>span:not(.divider){display:flex;align-items:center}
+#transforms{gap:2px;flex:none}
+#transforms .orientation{height:32px;gap:3px;padding:0 8px 0 4px;background:var(--shade);border:1px solid var(--line);border-radius:6px;margin:0 2px}
+#transforms canvas{width:32px;height:28px}
+#transforms small{font-weight:600;color:var(--mint);min-width:14px;text-align:center}
+#transforms:has(button[data-transform=cw]:disabled) small{color:var(--sub)}
+#transforms button:disabled{pointer-events:none}
+#transforms>span:has(button:disabled){cursor:help}
+@media(max-width:1100px){
+  #transforms .orientation{padding:0 3px}
+  #transforms small{display:none}
+  #transforms button:has(>svg:only-child){padding:5px}
+}

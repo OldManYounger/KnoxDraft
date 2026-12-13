@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+.atlas-link,#source{color:var(--mint);font-size:12px}
+#toolbar [data-action=features],#toolbar [data-action=buildings]{font-size:12px}
+dialog:has(#atlas){width:min(1030px,95vw);max-width:96vw}
+dialog:has(#atlas) .body{padding:14px 18px}
+.atlas-grid{display:grid;grid-template-columns:minmax(0,1fr) 228px;gap:17px}
+#atlas{width:100%;height:min(57vh,570px);background:#10171d;border-radius:7px;border:1px solid #485563;cursor:crosshair;touch-action:none}
+.atlas-controls{max-height:min(57vh,570px);overflow:auto;padding:2px 6px}
+.atlas-controls b{color:var(--mint);font-size:14px}
+.atlas-controls h3{margin:8px 0}
+.atlas-controls p{font-size:12px;line-height:1.5}
+.atlas-controls .key,.map-switch{display:flex;align-items:center;flex-direction:row;gap:8px;margin:7px 0}
+.atlas-controls .name{color:#f5c675;display:block;font-size:12px}
+.atlas-controls .row button{flex:1}
+.atlas-controls .chip{background:#67edc9;width:11px;height:11px;border-radius:2px}
+.atlas-controls .overlap{background:#f36c75}
+.atlas-controls .subscription{background:#ffbf56}
+.atlas-status{display:flex;justify-content:space-between;padding:5px 0 0;gap:12px}
+.atlas-status small{font-size:12px}
+.author-tabs{margin-bottom:15px;display:flex;flex-wrap:wrap;gap:5px}
+.author-section{border:1px solid var(--line);padding:12px;border-radius:8px;background:#161c22;margin:8px 0}
+.author-section h3{margin-top:2px}
+.author-section p{font-size:12px;margin:6px 0}
+.author-section .row{margin-bottom:0}
+dialog .list .featureRow{display:flex;gap:5px;align-items:center}
+dialog .list .featureRow button:last-child{width:auto}
+dialog .list label.require{display:flex;flex-direction:row;align-items:center;gap:6px;margin:4px 0;padding:5px 0}
+dialog .list label.require small{margin-left:auto}
+dialog:has(#zone-kind),dialog:has(#providers){width:min(540px,95vw)}
+#zone-list{max-height:180px}
+#providers{max-height:215px}
+#lot-preview{max-height:330px}
+#lot-preview h3{color:var(--mint)}
+#lot-preview p{font-size:12px}
+#diff small{user-select:text}
+@media(max-width:1300px){
+ #toolbar [data-action=features] span,#toolbar [data-action=buildings] span{display:none}
+ #options input[type=range]{width:65px}
+}
+@media(max-width:1000px){#options input[type=range]{display:none}}
+@media(max-width:790px){
+ .atlas-grid{grid-template-columns:1fr}
+ #atlas{height:37vh}
+ .atlas-controls{max-height:26vh}
+ nav button[data-menu=Map]{display:inline-flex}
+}

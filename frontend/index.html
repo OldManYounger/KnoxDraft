@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="mapper" content="__TOKEN__">
+  <title>KnoxDraft</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/transforms.css">
+  <link rel="stylesheet" href="/buildings.css">
+  <link rel="stylesheet" href="/author.css">
+  <link rel="stylesheet" href="/zones.css">
+  <link rel="stylesheet" href="/zone_editor.css">
+  <link rel="stylesheet" href="/vehicles.css">
+  <link rel="stylesheet" href="/forest.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/mark.svg" alt="">Knox<span>Draft</span></div>
+  <nav><button data-menu="File">File</button><button data-menu="Edit">Edit</button><button data-menu="View">View</button><button data-menu="Map">Map</button></nav>
+  <button class="project" id="project" data-action="projects"><i data-icon="FolderOpen"></i><b id="title">Alder Rest</b><i data-icon="ChevronDown"></i></button>
+  <div class="grow"></div>
+  <div class="save-state" id="saved" role="status"></div>
+  <button class="button" data-action="save" title="Save project (Ctrl+S)"><i data-icon="Save"></i>Save</button>
+  <button class="button" data-action="test" id="test"><i data-icon="Play"></i>Playtest</button>
+  <button class="primary" data-action="export" id="export"><i data-icon="Upload"></i>Export</button>
+</header>
+<section id="toolbar">
+  <button data-action="undo" title="Undo (Ctrl+Z)"><i data-icon="Undo2"></i></button>
+  <button data-action="redo" title="Redo (Ctrl+Y)"><i data-icon="Redo2"></i></button>
+  <span class="divider"></span><div id="tools"></div>
+  <span class="divider"></span>
+  <div id="options"></div>
+  <div id="transforms"></div>
+  <span class="divider"></span>
+  <button data-action="buildings" title="Create buildings and manage prefabs"><i data-icon="Building2"></i><span>Buildings</span></button>
+  <button data-action="features" title="Gameplay zones and map layers"><i data-icon="MapPinned"></i><span>Zones</span></button>
+  <div class="grow"></div>
+  <button data-action="left" title="Toggle tile library"><i data-icon="PanelLeft"></i></button>
+  <button data-action="right" title="Toggle layers"><i data-icon="PanelRight"></i></button>
+  <button data-action="help" title="Shortcuts and controls (?)"><i data-icon="CircleHelp"></i></button>
+</section>
+<main>
+  <aside class="left">
+    <div class="panel-head"><i data-icon="LayoutGrid"></i>Tile library<div class="grow"></div><small id="tilecount"></small></div>
+    <div class="search"><i data-icon="Search"></i><input id="search" placeholder="Search tiles…" autocomplete="off" spellcheck="false" aria-label="Search tiles"><kbd>/</kbd></div>
+    <div id="filters"><select id="category" aria-label="Category"><option>Quick picks</option></select>
+      <button data-action="favorites" title="Favorites"><i data-icon="Star"></i></button>
+      <button data-action="recent" title="Recently used"><i data-icon="Clock3"></i></button>
+    </div>
+    <div id="sheets" hidden><select aria-label="Tileset" id="sheet"></select></div>
+    <div id="library"><div id="tiles"></div><button id="more" class="button">Show more</button></div>
+    <div id="activeTile"></div>
+    <section id="forest-panel" aria-label="Forest brush settings" hidden></section>
+    <div id="resizeL" class="resize"></div>
+  </aside>
+  <section id="workspace">
+    <canvas id="scene" aria-label="World canvas" tabindex="0"></canvas>
+    <canvas id="preview" aria-hidden="true"></canvas>
+    <div class="over top">
+      <div class="pill">
+        <button data-action="iso"><i data-icon="Box"></i>Isometric</button><button data-action="plan"><i data-icon="Map"></i>Top-down</button>
+      </div>
+      <div class="pill">
+        <button data-action="grid" title="Tile grid (G)"><i data-icon="Grid3x3"></i></button>
+        <button data-action="cut" title="Cut away front walls (C)"><i data-icon="House"></i></button>
+        <button data-action="labels" title="Show spawn and parking"><i data-icon="MapPin"></i></button>
+      </div>
+    </div>
+    <div id="notice" role="status" hidden></div>
+    <div id="selection" class="pill" hidden></div>
+    <section id="zone-selection" class="pill" aria-label="Selected zone" hidden></section>
+    <div class="over bottom">
+      <div class="pill"><button data-action="goto" title="Go to tile coordinates"><i data-icon="Crosshair"></i>Go to</button><button data-action="home" title="Center on player spawn (Home)"><i data-icon="LocateFixed"></i></button></div>
+      <div class="pill">
+        <button data-action="minus" title="Zoom out (−)"><i data-icon="Minus"></i></button>
+        <button data-action="actual" id="zoom" title="Reset zoom to 100%"></button>
+        <button data-action="plus" title="Zoom in (+)"><i data-icon="Plus"></i></button>
+        <span class="divider"></span><button data-action="fit" title="Fit world (F)"><i data-icon="Scan"></i></button>
+      </div>
+    </div>
+    <div id="loading">Loading local tiles…</div>
+  </section>
+  <aside class="right">
+    <div class="panel-head"><i data-icon="Compass"></i>Navigator<div class="grow"></div><button class="atlas-link" data-action="atlas" title="Browse vanilla cells and Workshop overlaps"><i data-icon="Globe"></i>Atlas</button><button data-action="fit" title="Fit world"><i data-icon="Maximize2"></i></button></div>
+    <div id="overview"><canvas id="mini" aria-label="World navigator"></canvas><span id="mapdims"></span></div>
+    <div id="floorbar">
+      <span>Floor</span><button data-action="down" title="Lower floor (Page Down)"><i data-icon="Minus"></i></button>
+      <strong id="floor">0</strong><button data-action="up" title="Higher floor (Page Up)"><i data-icon="Plus"></i></button>
+      <button data-action="single" title="Isolate current floor"><i data-icon="Layers"></i></button>
+    </div>
+    <div class="panel-head"><i data-icon="Layers"></i>Layers<div class="grow"></div><button id="allLayers" data-action="reveal" title="Show all layers"><i data-icon="Eye"></i></button></div>
+    <div id="layers"></div>
+    <div class="panel-head inspect"><i data-icon="SlidersHorizontal"></i>Inspector</div>
+    <div id="inspector"></div>
+    <div id="resizeR" class="resize"></div>
+  </aside>
+</main>
+<footer>
+  <span id="toolstatus"></span><span id="hint"></span><div class="grow"></div><button id="source" hidden data-action="source">Vanilla copy</button>
+  <span id="cell"></span><span id="pos"></span>
+  <button data-action="check" title="Validate project"><i data-icon="CircleCheck"></i><span id="status">Validate</span></button>
+  <span class="build">B42.22.2</span>
+</footer>
+<div id="menu" hidden></div>
+<input id="upload" type="file" accept=".zmap,.json,.zip,.pzw,.tmx,.tbx" hidden>
+<dialog id="dialog"></dialog>
+<script type="module" src="/app.js"></script>
+</body></html>

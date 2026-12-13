@@ -1,0 +1,286 @@
+# SPDX-License-Identifier: MPL-2.0
+"""Translate editable room rectangles into native buildings and game-side updates."""
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+from cell_reader import Room, _header, _Reader
+from editor_model import ensure
+import vanilla
+
+
+@dataclass
+class Plan:
+    source: object
+    rooms: list
+    buildings: list
+    # Original room index to index in the new header. Deleted rooms are absent.
+    remap: dict
+    # Only affected buildings, with None on the absent side of an addition/deletion.
+    updates: list
+
+    @property
+    def added(self):
+        return len(self.rooms)-len(self.remap)
+
+
+def _key(r):
+    return r["name"], r["z"], r["x"], r["y"], r["w"], r["h"]
+
+
+def restore_room_sources(doc):
+    """Upgrade a pre-ID copy in memory only when its installed source and room matches are exact."""
+    meta = doc.get("vanilla")
+    if not meta or "roomVersion" in meta:
+        return doc
+    try:
+        vanilla.verify_source(doc)
+        original = {}
+        for x, y in vanilla.coordinates(doc["origin"], doc["size"]):
+            cell = _header(_Reader(vanilla.SOURCE / f"{x}_{y}.lotheader"))
+            for i, room in enumerate(cell.rooms):
+                for view in vanilla.room_views(room, x, y, i, doc["origin"]):
+                    key = _key(view)
+                    if key in original:
+                        return doc
+                    original[key] = view["source"]
+    except (OSError, ValueError):
+        # A mismatched game update must not prevent opening or backing up an older copy.
+        return doc
+    rows = [r for r in doc["rooms"] if "group" not in r]
+    counts = Counter(map(_key, rows))
+    if any(counts[key] != 1 for key in original):
+        return doc
+    rooms = [dict(r, source=original[_key(r)]) if "group" not in r and _key(r) in original
+             else r for r in doc["rooms"]]
+    return dict(doc, rooms=rooms, vanilla=dict(meta, roomVersion=1))
+
+
+def _outside(rect):
+    x, y, w, h = rect
+    return x < 0 or y < 0 or x+w > 256 or y+h > 256
+
+
+def protected_rooms(origin, size):
+    """Expose the same cross-cell building constraint the compiler enforces."""
+    sources = []
+    for cx, cy in vanilla.coordinates(origin, size):
+        path = vanilla.SOURCE/f"{cx}_{cy}.lotheader"
+        if not path.is_file():
+            continue
+        native = _header(_Reader(path))
+        for group in native.buildings:
+            if any(_outside(rect) for i in group for rect in native.rooms[i].rects):
+                sources.extend(f"v{cx}_{cy}_{i}" for i in group)
+    return sources
+
+
+def _contains(rects, x, y):
+    return any(a <= x < a+w and b <= y < b+h for a, b, w, h in rects)
+
+
+def _objects(old, rects):
+    """Move markers with a translated room and remove markers on deleted floor area."""
+    if not old.objects or old.rects == rects:
+        return old.objects
+    dx = min(r[0] for r in rects) - min(r[0] for r in old.rects)
+    dy = min(r[1] for r in rects) - min(r[1] for r in old.rects)
+    if Counter((x+dx, y+dy, w, h) for x, y, w, h in old.rects) == Counter(rects):
+        return [(kind, x+dx, y+dy) for kind, x, y in old.objects]
+    # Some legacy door and window markers lie outside the room's floor.
+    return [(kind, x, y) for kind, x, y in old.objects
+            if _contains(rects, x, y) or not _contains(old.rects, x, y)]
+
+
+def _check_overlap(rooms, changed, adjacent):
+    """Check edited footprints against every level, preserving existing exceptions."""
+    if not changed:
+        return
+    # Row bit masks keep checks bounded even on the densest Louisville cells.
+    mask = defaultdict(int)
+    def visit(name, z, rect, check):
+        x, y, w, h = rect
+        left, right = max(0, x), min(256, x+w)
+        if left >= right:
+            return
+        span = ((1 << (right-left))-1) << left
+        for row in range(max(0, y), min(256, y+h)):
+            if check and mask[z, row] & span:
+                raise ValueError(f"Room {name} overlaps another room rectangle on floor {z}.")
+            mask[z, row] |= span
+    for i, room in enumerate(rooms):
+        if i not in changed:
+            for r in room.rects:
+                visit(room.name, room.z, r, False)
+    for room in adjacent():
+        for r in room.rects:
+            visit(room.name, room.z, r, False)
+    for i in sorted(changed):
+        for r in rooms[i].rects:
+            visit(rooms[i].name, rooms[i].z, r, True)
+
+
+def _plan(doc, coord, native, desired, adjacent):
+    cx, cy = coord
+    ox, oy = (cx-doc["origin"][0])*256, (cy-doc["origin"][1])*256
+    views = {}
+    legacy = defaultdict(list)
+    owner = {i: n for n, group in enumerate(native.buildings) for i in group}
+    for i, room in enumerate(native.rooms):
+        view = list(vanilla.room_views(room, cx, cy, i, doc["origin"]))
+        if view:
+            views[view[0]["source"]] = (i, view)
+            for rect in view:
+                legacy[_key(rect)].append(i)
+
+    tagged = doc["vanilla"].get("roomVersion") == 1
+    attached = defaultdict(list)
+    extra = []
+    for r in desired:
+        source = r.get("source")
+        if source:
+            ensure(tagged and source in views, "Invalid native room reference or moved to another cell.")
+            attached[views[source][0]].append(r)
+        elif not tagged and "group" not in r and legacy.get(_key(r)):
+            attached[legacy[_key(r)].pop()].append(r)
+        else:
+            extra.append(r)
+    if not tagged:
+        ensure(not any(legacy.values()), "Legacy project has changed native building rectangles. "
+               "Import the source cells again to edit their original rooms.")
+
+    rooms, remap, changed = [], {}, set()
+    altered_buildings = set()
+    for i, room in enumerate(native.rooms):
+        old = views.get(f"v{cx}_{cy}_{i}")
+        rows = attached.get(i, [])
+        if old and Counter(map(_key, old[1])) != Counter(map(_key, rows)):
+            ensure(i in owner, "This original room has no owning building.")
+            altered_buildings.add(owner[i])
+            if not rows:
+                continue
+            ensure(len({(r["name"], r["z"]) for r in rows}) == 1,
+                   "All rectangles of one native room must share a name and level.")
+            name = rows[0]["name"]
+            if name == old[1][0]["name"]:
+                name = room.name
+            z = rows[0]["z"]
+            rects = [(r["x"]-ox, r["y"]-oy, r["w"], r["h"]) for r in rows]
+            if Counter(rects) == Counter(room.rects):
+                rects = room.rects
+            if z != room.z or rects != room.rects:
+                changed.add(len(rooms))
+            room = Room(name, z, rects, _objects(room, rects))
+        remap[i] = len(rooms)
+        rooms.append(room)
+
+    existing = [[remap[i] for i in group if i in remap] for group in native.buildings]
+    added = {}
+    for n, r in enumerate(extra):
+        label = r.get("group", n)
+        if isinstance(label, str) and label.startswith("v"):
+            ensure(label in views, "New room points at a source in another cell or an unknown room.")
+            i = views[label][0]
+            ensure(i in owner and i in remap, "The room used as a building anchor was deleted.")
+            index = owner[i]
+            altered_buildings.add(index)
+            group = existing[index]
+        else:
+            group = added.setdefault(label, [])
+        group.append(len(rooms))
+        changed.add(len(rooms))
+        rect = r["x"]-ox, r["y"]-oy, r["w"], r["h"]
+        rooms.append(Room(r["name"], r["z"], [rect], []))
+
+    buildings, updates = [], []
+    for index, group in enumerate(existing):
+        if index in altered_buildings:
+            ensure(not any(_outside(rect) for i in native.buildings[index]
+                           for rect in native.rooms[i].rects),
+                   "This native building spans a cell boundary. Its original rooms must stay intact.")
+            updates.append((index, len(buildings) if group else None))
+        if group:
+            buildings.append(group)
+    for group in added.values():
+        updates.append((None, len(buildings)))
+        buildings.append(group)
+    _check_overlap(rooms, changed, adjacent)
+    return Plan(native, rooms, buildings, remap, updates)
+
+
+def plans(doc):
+    """Rebuild references from installed headers. Caller verifies source hashes first."""
+    by_cell = defaultdict(list)
+    groups = {}
+    ox, oy = doc["origin"]
+    for r in doc["rooms"]:
+        x, y = r["x"], r["y"]
+        pos = ox+x//256, oy+y//256
+        ensure(pos == (ox+(x+r["w"]-1)//256, oy+(y+r["h"]-1)//256),
+               "Room crosses a cell boundary. Split the rectangle at the boundary.")
+        if "group" in r:
+            ensure(groups.setdefault(r["group"], pos) == pos, "A building group cannot span multiple cells.")
+        by_cell[pos].append(r)
+    headers = {}
+    def header(pos):
+        if pos not in headers:
+            path = vanilla.SOURCE/f"{pos[0]}_{pos[1]}.lotheader"
+            if not path.is_file():
+                return None
+            headers[pos] = _header(_Reader(path))
+        return headers[pos]
+
+    def adjacent(x, y):
+        for i in range(x-1, x+2):
+            for j in range(y-1, y+2):
+                if (i, j) == (x, y):
+                    continue
+                other = header((i, j))
+                if other:
+                    for r in other.rooms:
+                        rects = [(a+(i-x)*256, b+(j-y)*256, w, h)
+                                 for a, b, w, h in r.rects if _outside((a, b, w, h))]
+                        if rects:
+                            yield Room(r.name, r.z, rects, [])
+
+    result = {}
+    for pos in vanilla.coordinates(doc["origin"], doc["size"]):
+        native = header(pos)
+        ensure(native is not None, f"Missing source header for {pos}.")
+        result[pos] = _plan(doc, pos, native, by_cell[pos], lambda: adjacent(*pos))
+    return result
+
+
+def _describe(cell, index, cx, cy):
+    if index is None:
+        return []
+    result = []
+    for i in cell.buildings[index]:
+        room = cell.rooms[i]
+        info = dict(name=room.name, z=room.z,
+                    rects=[[x+cx*256, y+cy*256, w, h] for x, y, w, h in room.rects])
+        if room.objects:
+            # LOTH stores cell-local marker coordinates. IsoMetaGrid subtracts
+            # the room bounds before passing these to the MetaObject constructor.
+            left = min(r[0] for r in room.rects)
+            top = min(r[1] for r in room.rects)
+            info["objects"] = [[kind, x-left, y-top] for kind, x, y in room.objects]
+        result.append(info)
+    return result
+
+
+def runtime_plan(doc, folder):
+    """Read back only edited buildings in occupied cells, in absolute game coordinates."""
+    if "vanilla" not in doc:
+        return []
+    result = []
+    for (cx, cy), plan in plans(doc).items():
+        if not plan.source.rooms or not plan.updates:
+            continue
+        compiled = _header(_Reader(Path(folder)/"lots"/f"{cx}_{cy}.lotheader"))
+        ensure(compiled.rooms == plan.rooms and compiled.buildings == plan.buildings,
+               "Compiled building metadata disagrees with the edited project.")
+        for old, new in plan.updates:
+            result.append(dict(before=_describe(plan.source, old, cx, cy),
+                               after=_describe(compiled, new, cx, cy)))
+    return result
