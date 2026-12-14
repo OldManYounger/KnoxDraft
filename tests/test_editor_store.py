@@ -28,6 +28,87 @@ class StoreTests(TestCase):
         self.manual = self.store.path(self.key)
         self.auto = self.store.path(self.key, True)
 
+    def test_startup_never_opens_a_draft_without_a_manual_save(self):
+        self.assertNotIn("project",self.store.resume())
+        self.store.save(self.key,project(name="Draft"),True)
+        result=self.store.resume()
+        self.assertNotIn("project",result)
+        self.assertTrue(result["draftAvailable"])
+        other="b"*32
+        self.store.save(other,project(name="Saved"))
+        os.utime(self.store.path(other),(100,100))
+        result=self.store.resume()
+        self.assertEqual(result["key"],other)
+        self.assertTrue(result["draftAvailable"])
+        self.assertFalse(result["recovery"])
+
+    def test_startup_reads_only_the_latest_candidate_and_preserves_manual_save(self):
+        for i in range(9):
+            key=f"{i:032x}"
+            self.store.save(key,project(name=f"Map {i}"))
+            os.utime(self.store.path(key),(100+i,100+i))
+        with patch.object(self.store,"load",wraps=self.store.load) as load:
+            result=self.store.resume()
+            load.assert_called_once_with(key,False)
+            self.assertEqual(result["project"]["name"],"Map 8")
+        self.store.save(key,project(name="Later"),True)
+        before=self.store.path(key).read_bytes()
+        result=Store(self.store.folder).resume()
+        self.assertTrue(result["recovery"])
+        self.assertEqual(result["project"]["name"],"Later")
+        self.assertEqual(before,self.store.path(key).read_bytes())
+        os.utime(self.store.path(key,True),(108,108))
+        self.assertFalse(self.store.resume()["recovery"])
+
+    def test_last_opened_project_survives_restart_and_missing_files(self):
+        other="b"*32
+        self.store.save(self.key,project(name="First"))
+        self.store.save(other,project(name="Second"))
+        os.utime(self.manual,(100,100))
+        os.utime(self.store.path(other),(200,200))
+        view=dict(x=18.5,y=20.5,floor=2,scale=55.2,iso=False)
+        self.store.remember(self.key,view)
+        fresh=Store(self.store.folder)
+        result=fresh.resume()
+        self.assertEqual((result["key"],result["view"]),(self.key,view))
+        self.assertEqual(self.manual.stat().st_mtime,100)
+        self.assertEqual(len(fresh.listing()),2)
+        self.manual.unlink()
+        result=fresh.resume()
+        self.assertEqual(result["key"],other)
+        self.assertIsNone(result["view"])
+
+    def test_damaged_recent_files_fall_back_without_rewriting_them(self):
+        other="b"*32
+        self.store.save(other,project(name="Older"))
+        os.utime(self.store.path(other),(100,100))
+        self.store.save(self.key,project())
+        self.auto.write_bytes(b"broken recovery")
+        os.utime(self.manual,(200,200))
+        (self.store.folder/"last-view.json").write_bytes(b"{")
+        result=self.store.resume()
+        self.assertEqual(result["key"],self.key)
+        self.assertTrue(result["skipped"])
+        self.assertFalse(result["recovery"])
+        self.manual.write_bytes(b"broken manual")
+        self.assertEqual(self.store.resume()["key"],other)
+        self.assertEqual(self.manual.read_bytes(),b"broken manual")
+        self.assertEqual(self.auto.read_bytes(),b"broken recovery")
+        self.store.path(other).unlink()
+        self.assertNotIn("project",self.store.resume())
+
+    def test_view_is_checked_and_cannot_redirect_project_storage(self):
+        self.store.save(self.key,project())
+        view=dict(x=22,y=4,floor=0,scale=70,iso=True)
+        for patch_fields in (dict(scale=0),dict(iso="yes"),dict(x=float("inf")),dict(y=-1),
+                             dict(floor=True),dict(path="other.zmap")):
+            with self.assertRaises(ValueError):
+                self.store.remember(self.key,{**view,**patch_fields})
+        with self.assertRaises(ValueError):
+            self.store.remember("../bad",view)
+        self.store.remember("b"*32,view)
+        self.assertEqual(list(self.store.folder.iterdir()),[self.manual])
+
     def test_recovery_never_overwrites_manual(self):
         doc = project()
         edited = project(name="Latest")

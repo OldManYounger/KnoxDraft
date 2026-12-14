@@ -107,6 +107,118 @@ export function editRoom(world,index,fields,attachment="keep"){
   return rooms
 }
 
+// The query is temporary. Only choosing a result changes a room, brush or plan.
+// IDs and labels are UI constants. Room names are always rendered as text.
+export function roomField(id,label){
+  return '<div class="room-field"><label for="'+id+'">'+label+'</label><div class="room-picker">'+
+    '<input id="'+id+'" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="'+id+'-list" '+
+      'autocomplete="off" spellcheck="false" placeholder="Find a room type…" maxlength="80">'+
+    '<button type="button" tabindex="-1" aria-label="Show all types for '+label+'" title="Show all room types"></button>'+
+    '<div class="room-results" role="listbox" aria-label="'+label+'" id="'+id+'-list" hidden></div></div></div>'
+}
+
+export function wireRoomField(id,choices,current,change){
+  const input=document.getElementById(id),list=document.getElementById(id+"-list")
+  const toggle=input.nextElementSibling
+  let items=[],active=-1,tracking,filtered=false
+  input.value=input.title=current
+
+  // A fixed list can extend beyond the horizontally scrolling toolbar or a short dialog.
+  function position(){
+    const r=input.getBoundingClientRect(),below=innerHeight-r.bottom,above=r.top
+    const width=Math.min(Math.max(228,r.width),innerWidth-16)
+    const up=below<250&&above>below
+    Object.assign(list.style,{
+      width:width+"px",left:Math.max(8,Math.min(r.left,innerWidth-width-8))+"px",
+      top:up?"auto":(r.bottom+4)+"px",bottom:up?(innerHeight-r.top+4)+"px":"auto",
+      maxHeight:Math.max(30,Math.min(248,(up?above:below)-12))+"px"
+    })
+  }
+  function close(){
+    tracking?.abort()
+    list.hidden=true
+    list.replaceChildren()
+    input.setAttribute("aria-expanded","false")
+    input.removeAttribute("aria-activedescendant")
+    input.value=input.title=current
+  }
+  function highlight(index){
+    list.children[active]?.removeAttribute("aria-selected")
+    active=index
+    if(index<0)return input.removeAttribute("aria-activedescendant")
+    const el=list.children[index]
+    el.setAttribute("aria-selected","true")
+    input.setAttribute("aria-activedescendant",el.id)
+    if(el.offsetTop<list.scrollTop)list.scrollTop=el.offsetTop
+    else if(el.offsetTop+el.offsetHeight>list.scrollTop+list.clientHeight)
+      list.scrollTop=el.offsetTop+el.offsetHeight-list.clientHeight
+  }
+  function show(query=""){
+    const term=query.trim().toLowerCase()
+    filtered=!!term
+    items=filtered?choices.filter(name=>name.toLowerCase().includes(term)):choices
+    const rows=items.map((name,i)=>{
+      const el=document.createElement("div")
+      el.id=id+"-option-"+i
+      el.setAttribute("role","option")
+      el.textContent=name
+      return el
+    })
+    list.replaceChildren(...rows)
+    if(!items.length)list.textContent="No matching room types"
+    if(list.hidden){
+      list.hidden=false
+      input.setAttribute("aria-expanded","true")
+      tracking=new AbortController()
+      const {signal}=tracking
+      window.addEventListener("resize",position,{signal})
+      input.closest("dialog,#toolbar").addEventListener("scroll",position,{signal})
+    }
+    position()
+    list.scrollTop=0
+    // Prefer an exact match, preserving case-distinct names such as office and Office.
+    let index=items.indexOf(filtered?query.trim():current)
+    if(index<0&&filtered)index=items.findIndex(name=>name.toLowerCase().startsWith(term))
+    highlight(index<0&&items.length?0:index)
+  }
+  function choose(i){
+    if(i<0)return
+    current=items[i]
+    close()
+    input.select()
+    change(current)
+  }
+  input.onfocus=()=>input.select()
+  input.onblur=close
+  input.onclick=()=>{if(list.hidden){input.select();show()}}
+  input.oninput=e=>{e.stopPropagation();show(input.value)}
+  input.onkeydown=e=>{
+    const k=e.key
+    if(list.hidden&&["Escape","Enter"].includes(k))return
+    e.stopPropagation()
+    if(e.isComposing)return
+    if((e.ctrlKey||e.metaKey)&&k.toLowerCase()==="s")return e.preventDefault()
+    if(!["ArrowUp","ArrowDown","Enter","Escape"].includes(k))return
+    e.preventDefault()
+    if(k==="Escape"){close();input.select()}
+    else if(k==="Enter")choose(active)
+    else if(list.hidden){input.select();show()}
+    else if(items.length)highlight((active+(k==="ArrowDown"?1:-1)+items.length)%items.length)
+  }
+  // Keep keyboard focus on the input while using the button or scrolling the list.
+  toggle.onmousedown=list.onmousedown=e=>e.preventDefault()
+  toggle.onclick=()=>{
+    input.focus()
+    if(!list.hidden&&!filtered)return close()
+    input.value=current
+    input.select()
+    show()
+  }
+  list.onclick=e=>{
+    if(e.target.getAttribute("role")==="option")choose(items.indexOf(e.target.textContent))
+  }
+}
+
 export function installRooms({s,actions,modal,transaction,go,btn,ico,field,number,option,escape,fail}){
   const $=q=>document.querySelector(q)
   const coord=r=>s.world.absolute(r.x,r.y).join(", ")
@@ -188,7 +300,10 @@ export function installRooms({s,actions,modal,transaction,go,btn,ico,field,numbe
         (current?option("separate","Move to a separate building"):"")+targets.join("")+'</select></label>'
       note+=" A new room can share the building of another room in this cell."
     }
-    modal("Edit room",'<p>'+note+'</p><form id="room-fields">'+field("room-name","Room type",r.name,'maxlength="80"')+
+    const custom="Custom…"
+    let type=s.roomTypes.includes(r.name)?r.name:custom
+    modal("Edit room",'<p>'+note+'</p><form id="room-fields">'+roomField("room-name","Room type")+
+      field("room-custom","Custom room type",type===custom?r.name:"",'maxlength="80"')+
       '<div class="row">'+number("room-x","World X",r.x+ox,ox,ox+world.width-1)+number("room-y","World Y",r.y+oy,oy,oy+world.height-1)+
       number("room-z","Floor",r.z,world.minZ,world.maxZ)+'</div><div class="row">'+number("room-w","Width",r.w,1,256)+
       number("room-h","Depth",r.h,1,256)+'</div>'+links+'</form>'+
@@ -201,12 +316,23 @@ export function installRooms({s,actions,modal,transaction,go,btn,ico,field,numbe
         transaction(label,()=>world.assign("rooms",updated));back()
       }catch(err){fail(err)}
     }
+    const input=$("#room-custom")
+    const syncType=name=>{
+      type=name
+      input.disabled=type!==custom
+      input.closest("label").hidden=input.disabled
+    }
+    syncType(type)
+    wireRoomField("room-name",[custom,...s.roomTypes],type,name=>{
+      syncType(name)
+      if(name===custom)input.focus()
+    })
     $("#room-back").onclick=back
     if(parts>1)$("#delete-room").onclick=()=>apply("Remove room",()=>removeRoom(world,index,true))
     $("#room-fields").onsubmit=e=>{
       e.preventDefault()
       apply("Edit room",()=>editRoom(world,index,{
-        name:$("#room-name").value.trim(),x:+$("#room-x").value-ox,y:+$("#room-y").value-oy,
+        name:type===custom?input.value.trim():type,x:+$("#room-x").value-ox,y:+$("#room-y").value-oy,
         w:+$("#room-w").value,h:+$("#room-h").value,z:+$("#room-z").value
       },$("#room-attachment")?.value))
     }

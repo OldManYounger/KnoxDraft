@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 import {clamp,line} from "./model.js"
 import {Overview,color} from "./overview.js"
+import {westEdge} from "./doors.js"
 
 const mint="#6ef6cf"
 
@@ -12,6 +13,7 @@ export class Viewport {
     this.map=new Overview()
     this.s=state
     this.tex=textures
+    this.treeImages=new Map()
     this.iso=true
     this.scale=60
     this.grid=false
@@ -98,27 +100,44 @@ export class Viewport {
     if(fill){ctx.fillStyle=fill;ctx.fill()}
     if(stroke){ctx.lineWidth=1.5;ctx.strokeStyle=stroke;ctx.setLineDash(dash);ctx.stroke();ctx.setLineDash([])}
   }
-  drawSprite(ctx,id,x,y,z,kind,alpha=1){
+  drawSprite(ctx,id,x,y,z,kind,alpha=1,biome){
     if(!id)return
     let f=this.tex.frame(id)
     const size=this.scale
-    // Game-only vegetation markers keep their original ID in the project.
-    if(!f.bounds&&this.world.doc.vanilla){
+    const [u,v]=this.project(x+.5,y+.5,z)
+    const tree=!f.bounds&&this.trees?.resolve(id,x,y,biome)
+    const large=tree?.large
+    const width=large&&this.iso?size*4:size,height=large&&this.iso?size*8:size*2
+    if(u<-width||u>this.w+width||v<-size||v>this.h+height)return
+    if(large){
+      // A dense stand can reference the same sprite thousands of times.
+      if(!this.treeImages.has(large))this.treeImages.set(large,this.tex.image(large,false,true))
+      const image=this.treeImages.get(large)
+      if(image){
+        // Native 2x trunks line up with the bottom of the tile. Fit the full
+        // sprite inside a single plan square, even for XL and XXL crowns.
+        const k=this.iso?size/128:size*.97/image.height
+        const w=image.width*k,h=image.height*k
+        ctx.globalAlpha=alpha
+        ctx.drawImage(image,u-w/2,this.iso?v+size*.25-h:v-h/2,w,h)
+        ctx.globalAlpha=1
+        return
+      }
+      if(!this.tex.missing.has(large))this.lastStats.pending=true
+    }
+    if(!f.bounds&&(tree||this.world.doc.vanilla)){
       const sheet=f.sheet.replace(/JUMBO(XL|XXL)?/,"")
-      const visual=/^(jumbo_tree|vegetation_trees)/.test(id)?(f.index%2?"e_redmaple_1_3":"e_virginiapine_1_3"):
-        id.startsWith("vegetation_groundcover")?"blends_grassoverlays_01_"+(f.index%6):sheet+"_"+f.index
+      const visual=tree?.base||(id.startsWith("vegetation_groundcover")?
+        "blends_grassoverlays_01_"+(f.index%6):sheet+"_"+f.index)
       f=this.tex.frame(visual)
     }
-    const [u,v]=this.project(x+.5,y+.5,z)
-    if(u<-size||u>this.w+size||v<-size||v>this.h+2*size)return
     if(!f.bounds){
       this.area(ctx,[x,y,1,1],"#ff839a","#bd346b99",[],z)
       return
     }
     const n=f.index
     if(!this.iso&&["Walls","Doors","Frames","Windows"].includes(kind)){
-      const vertical=("collideW" in f.props || "doorW" in f.props || "windowW" in f.props ||
-        (!("collideN" in f.props)&&n%2===0))
+      const vertical=westEdge(f.props,n)
       ctx.globalAlpha=alpha
       ctx.fillStyle=color(id,kind)
       const t=Math.max(3,size*.14)
@@ -140,8 +159,14 @@ export class Viewport {
       ctx.drawImage(img,slot.x,slot.y+192,128,64,-64,-32,128,64)
       ctx.restore()
     }else if(!this.iso){
-      const [l,t,r,b]=f.bounds, k=size*.92/Math.max(r-l,b-t)
-      ctx.drawImage(img,slot.x+l,slot.y+t,r-l,b-t,u-(r-l)*k/2,v-(b-t)*k/2,(r-l)*k,(b-t)*k)
+      const [l,t,r,b]=f.extent, k=size*.92/Math.max(r-l,b-t)
+      const left=u-(l+r)*k/2,top=v-(t+b)*k/2
+      this.planSprite(ctx,f,slot,left,top,k)
+      if(f.leaf){
+        const leaf=this.tex.frame(f.sheet+"_"+(n+12)),crown=this.tex.sprite(leaf)
+        if(crown)this.planSprite(ctx,leaf,crown,left,top,k)
+        else this.lastStats.pending=true
+      }
     }else{
       const bottom=v+size*.25, left=u-size*.5
       if((kind==="Vegetation"||kind.startsWith("Furniture"))&&f.bounds[1]<192){
@@ -158,6 +183,13 @@ export class Viewport {
     }
     ctx.globalAlpha=1
   }
+  planSprite(ctx,frame,slot,left,top,k){
+    // Each atlas slot omits its own transparent rows. Crop to that part's
+    // bounds, while the trunk and canopy share a single origin and scale.
+    const [x,y,r,b]=frame.bounds
+    ctx.drawImage(slot.page.canvas,slot.x+x,slot.y+y,r-x,b-y,
+      left+x*k,top+y*k,(r-x)*k,(b-y)*k)
+  }
   blit(ctx,slot,left,bottom,size){
     const h=slot.height*size/128
     ctx.drawImage(slot.page.canvas,slot.x,slot.y+slot.top,128,slot.height,left,bottom-h,size,h)
@@ -170,14 +202,25 @@ export class Viewport {
     // An isometric viewport is a diamond in world space. Reject the corners
     // before sorting stacks or looking up art. Keep the same padding as drawSprite.
     const size=this.scale
-    const onScreen=(x,y)=>{
+    const overhang=this.iso&&this.trees?.art.size
+    const touches=(u,v,width,height)=>u>=-width&&u<=this.w+width&&v>=-size&&v<=this.h+height&&
+      (!edges||u<edges.left+width||u>edges.right-width||v<edges.top+height||v>edges.bottom-size)
+    const onScreen=(x,y,stack)=>{
       const [u,v]=this.project(x+.5,y+.5,z)
-      if(u< -size||u>this.w+size||v< -size||v>this.h+2*size)return false
-      // A sprite can overhang its square by almost two tile widths vertically.
-      return !edges||u<edges.left+size||u>edges.right-size||
-        v<edges.top+2*size||v>edges.bottom-size
+      if(touches(u,v,size,2*size))return true
+      // Keep the ordinary culling bounds for buildings, roads and ground.
+      if(!overhang||!stack||!touches(u,v,4*size,8*size))return false
+      for(const key in stack){
+        const id=stack[key]
+        if(id.startsWith("jumbo_tree_")&&touches(u,v,2*size,4*size))return true
+        if(id.includes("JUMBO"))return true
+      }
+      return false
     }
-    const visible=this.world.visible(x0,y0,x1,y1).filter(p=>onScreen(p.x,p.y))
+    // The trunk of an XXL tree can lie well outside the viewport. Inverse
+    // projection adds two world squares per tile of vertical overhang.
+    const pad=overhang?15:0
+    const visible=this.world.visible(x0,y0,x1+pad,y1+pad).filter(p=>onScreen(p.x,p.y,p.stack))
     this.lastStats.visible+=visible.length
     // Ground has its own pass. Only order squares with other art on this level.
     const prefix=z+"_",ground="0_Floor"
@@ -230,7 +273,7 @@ export class Viewport {
   }
   overview(){
     const first=this.separate?this.s.floor:Math.min(0,this.s.floor)
-    return this.map.update(this.world,first,this.s.floor,this.s.hidden)
+    return this.map.update(this.world,first,this.s.floor,this.s.hidden,this.trees)
   }
   minimap(){
     const world=this.world,dpr=window.devicePixelRatio||1
@@ -270,6 +313,7 @@ export class Viewport {
     ctx.restore()
   }
   draw(previewOnly=false){
+    this.treeImages.clear()
     const start=performance.now(),canvas=this.canvas
     const dpr=Math.min(2,window.devicePixelRatio||1)
     this.w=canvas.clientWidth;this.h=canvas.clientHeight
@@ -297,6 +341,7 @@ export class Viewport {
     this.onDraw?.()
   }
   paintMap(c,dpr){
+    this.trees?.update()
     const {canvas,scale,iso,raster:prev}=this
     const {width:w,height:h}=canvas
     const [x,y]=this.project(0,0)
@@ -374,11 +419,13 @@ export class Viewport {
       c.font="600 13px Segoe UI";c.textAlign="center";c.fillStyle="white";c.fillText(room.name,px,py)
     }
     this.overlay?.(c)
+    if(s.tool==="inspect")this.lootMarkers?.(c)
     this.pin(c)
     if(s.selection)this.area(c,s.selection,"#fff","#50dec939",[5,3])
   }
   drawPreview(c){
     const s=this.s,lod=this.scale<9
+    if(s.tool==="inspect"&&!s.paste)return this.lootHover?.(c)
     if(s.tool==="zones")return this.zonePreview(c)
     if(s.tool==="forest")return this.forestPreview(c)
     if(s.preview?.line){
@@ -389,9 +436,9 @@ export class Viewport {
       const n=["brush","erase"].includes(s.tool)?s.size:1,off=Math.floor(n/2)
       const box=s.paste?[x,y,s.paste.w,s.paste.h]:[x-off,y-off,n,n]
       this.area(c,this.world.clipped(box),s.tool==="erase"?"#ff878e":mint,"#89ffdb33")
-      if(s.tool==="brush"&&!s.paste&&!lod)this.drawSprite(c,s.tile,x,y,s.floor,s.layer,.58)
+      if(s.tool==="brush"&&!s.paste&&!lod)this.drawSprite(c,s.tile,x,y,s.floor,s.layer,.58,s.sampleBiome)
       if(s.paste&&!lod&&s.paste.tiles.length<4000){
-        for(const [a,b,id] of s.paste.tiles)this.drawSprite(c,id,x+a,y+b,s.floor,s.layer,.7)
+        for(const [a,b,id,biome] of s.paste.tiles)this.drawSprite(c,id,x+a,y+b,s.floor,s.layer,.7,biome)
       }
     }
   }

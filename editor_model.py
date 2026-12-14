@@ -16,6 +16,10 @@ ROOT = Path(__file__).resolve().parent
 LAYERS = ("Floor","FloorOverlay","Walls","Frames","Doors","Windows","Furniture",
           "Furniture2","Vegetation","Roof")
 MAX_BYTES = 64 * 1024 * 1024
+FOREST_BIOMES = frozenset((96,153,179,192,204,217,230,243,255))
+TREE_MARKERS = frozenset(("jumbo_tree_01_0", *(f"vegetation_trees_01_{n}" for n in range(8,12))))
+# Conservative terrain shared by the brush and all stock forest biomes.
+FOREST_GROUND = re.compile(r"blends_natural_01_(?!(?:0|5|6|7|64|69|70|71)$)[0-9]+")
 KEY = re.compile(r"[0-9a-f]{32}")
 COORD = re.compile(r"(0|[1-9][0-9]{0,3}),(0|[1-9][0-9]{0,3})")
 ROOM_SOURCE = re.compile(r"v(0|[1-9][0-9]{0,3})_(0|[1-9][0-9]{0,3})_(0|[1-9][0-9]{0,5})")
@@ -49,7 +53,7 @@ def check(doc):
     ensure(isinstance(doc,dict) and type(doc.get("version")) is int and doc["version"]==1,
            "This editor reads version 1 .zmap projects.")
     required = set("version name id origin size ground layers spawn rooms parking roads heat".split())
-    optional={"vanilla","gameplay","dependencies","voids","publication","removedZones","editedZones"}
+    optional={"vanilla","gameplay","dependencies","voids","publication","removedZones","editedZones","proceduralTrees"}
     ensure(required<=doc.keys()<=required|optional, "Project fields missing or unsupported.")
     text(doc["name"], r"[A-Za-z0-9][A-Za-z0-9 '\-_,.()]{0,59}", "project name. Use up to 60 letters, numbers and basic punctuation.")
     text(doc["id"], r"[A-Za-z][A-Za-z0-9_\-]{0,62}", "mod ID. Begin with a letter and use letters, numbers, underscores or hyphens.")
@@ -96,6 +100,13 @@ def check(doc):
                 ensure(type(value) is int and 0<=value<=255,"Invalid heat value")
             else:
                 ensure(valid_tile(value),"Invalid tile ID")
+    # Marker coordinates inherit the bounds check on their matching layer tile.
+    trees=doc.get("proceduralTrees",{})
+    ensure(isinstance(trees,dict),"Invalid procedural tree positions.")
+    vegetation=layers.get("0_Vegetation",{})
+    for pos,red in trees.items():
+        ensure(vegetation.get(pos) in TREE_MARKERS, "Missing ground-level procedural tree marker.")
+        ensure(type(red) is int and red in FOREST_BIOMES, "Invalid procedural forest biome.")
     for group in ("rooms","parking","roads"):
         items = doc[group]
         ensure(isinstance(items,list) and len(items)<=10000, "Too many objects")
@@ -191,8 +202,20 @@ def validate(doc, catalog):
         warn_sheet(doc["ground"])
     x,y,z = doc["spawn"]
     key = f"{x},{y}"
+    procedural=doc.get("proceduralTrees",{})
+    floors=doc["layers"].get("0_Floor",{})
+    voids=doc.get("voids",{})
+    warned_ground=False
     for layer, positions in doc["layers"].items():
         for pos,tile in positions.items():
+            if layer=="0_Vegetation" and pos in procedural:
+                # Native generation markers have no standard 2x catalog artwork.
+                # A paste or later terrain edit can bypass the brush's guard.
+                if not warned_ground and (pos in voids or not FOREST_GROUND.fullmatch(floors.get(pos,doc["ground"]))):
+                    issue("warning","A procedural tree is off the brush's natural ground. "
+                          "Zomboid may skip it. Try grass such as blends_natural_01_32.",[*map(int,pos.split(",")),0])
+                    warned_ground=True
+                continue
             if tile not in available and tile not in missing:
                 missing.add(tile)
                 if len(missing)<=30:
@@ -204,6 +227,9 @@ def validate(doc, catalog):
 
     # The compiler fills only unpainted squares on the ground floor.
     for layer in (*LAYERS,*(f"Stack{i:02}" for i in range(1,33))):
+        if z==0 and layer=="Vegetation" and key in procedural:
+            issue("error","Procedural tree at spawn.",doc["spawn"])
+            continue
         default = doc["ground"] if z==0 and layer=="Floor" and key not in doc.get("voids",{}) else None
         tile = doc["layers"].get(f"{z}_{layer}",{}).get(key,default)
         if layer=="Floor" and tile is None:
@@ -266,30 +292,101 @@ class Store:
         ensure(len(payload)<=MAX_BYTES,"Project exceeds 64 MiB")
         with self.lock:
             path = self.path(key,recovery)
-            tmp = tempfile.NamedTemporaryFile(dir=self.folder,delete=False)
-            try:
-                with tmp:
-                    tmp.write(payload)
-                    tmp.flush()
-                    os.fsync(tmp.fileno())
-                os.replace(tmp.name,path)
-            finally:
-                Path(tmp.name).unlink(missing_ok=True)
+            self._write(path,payload)
             return {"key":key,"time":path.stat().st_mtime_ns//1000000}
+
+    def _write(self,path,payload):
+        tmp = tempfile.NamedTemporaryFile(dir=self.folder,delete=False)
+        try:
+            with tmp:
+                tmp.write(payload)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            os.replace(tmp.name,path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+    def _view_path(self):
+        self._check_folder()
+        path = self.folder/"last-view.json"
+        ensure(not path.is_symlink() and path.resolve()==path,"Invalid storage location")
+        return path
+
+    @staticmethod
+    def _check_view(view):
+        ensure(isinstance(view,dict) and view.keys()=={"x","y","floor","scale","iso"}
+               and type(view["iso"]) is bool and type(view["floor"]) is int
+               and -32<=view["floor"]<=31 and all(type(view[k]) in (int,float)
+               and 0<=view[k]<=1024 for k in ("x","y","scale"))
+               and 0<view["scale"]<=192,"Invalid camera position")
+
+    def remember(self,key,view):
+        """Keep navigation local, separate from map edits and save timestamps."""
+        with self.lock:
+            self._check_view(view)
+            if self.path(key).is_file():
+                self._write(self._view_path(),json.dumps({"key":key,"view":view}).encode())
+            return {}
+
+    def _last_view(self):
+        try:
+            with self._view_path().open("rb") as f:
+                stat=os.fstat(f.fileno())
+                ensure(stat.st_size<=1024,"Invalid view file")
+                data=json.loads(f.read(1025))
+            ensure(isinstance(data,dict) and isinstance(data.get("key"),str)
+                   and KEY.fullmatch(data["key"]),"Invalid project key")
+            self._check_view(data.get("view"))
+            return data["key"],data["view"],stat.st_mtime_ns
+        except (OSError,ValueError,TypeError,RecursionError):
+            return None,None,0
+
+    def _files(self):
+        self._check_folder()
+        for path in self.folder.glob("*.zmap"):
+            key = path.name.split(".")[0]
+            auto = path.name.endswith(".auto.zmap")
+            try:
+                if self.path(key,auto).name==path.name and path.is_file():
+                    yield key,auto,path.stat().st_mtime_ns
+            except (OSError,ValueError):
+                continue
+
+    def resume(self):
+        """Inspect timestamps first. Parse only as many maps as startup needs."""
+        with self.lock:
+            last,view,seen = self._last_view()
+            saved, recoveries = {}, {}
+            for key,auto,stamp in self._files():
+                target = recoveries if auto else saved
+                target[key] = stamp
+            # Only a manual save makes a map eligible. Recovery-only drafts
+            # remain available through File > Open project.
+            drafts=max((t for key,t in recoveries.items() if key not in saved),default=0)
+            def recent(key):
+                return max(saved[key],recoveries.get(key,0),seen if key==last else 0)
+            skipped=False
+            for key in sorted(saved,key=lambda k:(recent(k),k==last,k),reverse=True):
+                versions = [False]
+                if key in recoveries:
+                    versions = [True,False] if recoveries[key]>saved[key] else [False,True]
+                for auto in versions:
+                    try:
+                        doc=self.load(key,auto)
+                    except (OSError,ValueError,TypeError,RecursionError):
+                        skipped=True
+                        continue
+                    return dict(project=doc,key=key,recovery=auto,view=view if key==last else None,
+                                skipped=skipped,draftAvailable=drafts>recent(key))
+            return dict(skipped=skipped,draftAvailable=bool(drafts))
 
     def listing(self):
         with self.lock:
-            self._check_folder()
             rows = []
             saved = {}
             # A damaged manual file must never hide the last usable autosave.
-            for path in sorted(self.folder.glob("*.zmap"),key=lambda p:p.name.endswith(".auto.zmap")):
-                key = path.name.split(".")[0]
-                auto = path.name.endswith(".auto.zmap")
+            for key,auto,stamp in sorted(self._files(),key=lambda row:row[1]):
                 try:
-                    if self.path(key,auto).name!=path.name or not path.is_file():
-                        continue
-                    stamp = path.stat().st_mtime_ns
                     if auto and key in saved and saved[key]>=stamp:
                         continue
                     doc = self.load(key,auto)

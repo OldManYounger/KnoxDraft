@@ -54,7 +54,7 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
     const request=cache={world,origin:originKey()}
     request.promise=api("zones",{origin,size,details:true}).then(result=>{
       if(cache!==request)return
-      request.data={rows:result.rows,schema:result.zoneSchema,protectedRooms:new Set(result.protectedRooms)}
+      request.data={rows:result.rows,schema:result.zoneSchema,protectedRooms:new Set(result.protectedRooms),roomOwners:result.roomOwners}
       biomes=result.biomes
       if(valid()){
         const {x,y}=selection,old=primary()
@@ -344,7 +344,7 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
   async function listData(){
     await load()
     if(!details())throw Error("Could not read the installed zone definitions.")
-    return {rows:references(),protectedRooms:details().protectedRooms}
+    return {rows:references(),protectedRooms:details().protectedRooms,roomOwners:details().roomOwners}
   }
 
   return {clear,reset,sync,enter,pick,toggleReferences,paint,paintReferences,listData,visibleRows:references}

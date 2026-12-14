@@ -10,6 +10,14 @@
 
 To compare your results, review the locally generated screenshots in `build/world-tests/` after running the [browser checks](#repeat-the-checks).
 
+## Trees on an imported map
+
+Some native tiles mark a tree's position and leave the species to the game. KnoxDraft reads the local biome map and the installed WorldGen tree weights to preview those markers. The same world square keeps its appearance across reloads and different import sizes. Changing a biome can change the species shown there. Squares without usable tree weights use a mixed preview. Named trees keep their own species. A particular save can differ with world generation and the season.
+
+Press **I** and click a tree to see its native tile ID. **Native tree marker** identifies an estimated species. Sampling or saving keeps the marker. To specify a species yourself, paint a named tree from the tile library or use the [forest brush](forests.md).
+
+Existing projects use the new preview when reopened. To check a mixed stand, import cell **39, 37** and use **Go to** with **X 10216**, **Y 9592**, **Floor 0**. Switch between **Isometric** and **Top-down** to see the canopy and the individual squares.
+
 ## Where changes go
 
 Each import receives a new name, mod ID and project identity. Saving, recovery and **Save a copy** use `projects/`. Coordinates are fixed to the selected source cells. Enabling the mod overrides those coordinates for that game. **The original map files stay read-only.** Even if you import the same cells again, you get another independent project.
@@ -71,7 +79,7 @@ The heat component targets Build 42.22.2 Solo. Multiplayer and dedicated servers
 - Choose a sprite and press **R**, **Shift+R** or **X** for a [directional variant](transforms.md). Try `furniture_seating_indoor_03_40`. **U** draws a rectangle.
 - Start a blank project to try [Buildings](buildings.md), including divided rooms, stairs, basements, flat roofs, wall openings, prefab reuse and room checks.
 - Use **V** to drag an area. Open **Zones**, select a feature and choose **Apply to area**. Place vehicle stalls, gameplay zones, biomes, streets, rectangular map features or an extra player spawn. Heat affects every 8 × 8 chunk touched by the selection. The controls also toggle the feature and heat overlays. **Map → Reference zones** shows original zone shapes on the active floor.
-- **Map → Loot preview** lists candidate distributions by room and container. Actual loot depends on game rules and random rolls.
+- **Map → Loot preview** lists candidate distributions by room and container. Press **Q** to [inspect a placed container](editor.md#inspect-container-loot) and see which rules match its surroundings.
 - **Atlas → Workshop footprints** shows potential overlaps for installed mods when you select a `108600` Workshop folder during [setup](../README.md#first-launch). Leave that folder blank to turn checks off. Check the active mod list and load order separately. **Map → Mod details & dependencies** sets credits, description and required mod IDs.
 - **Map → Add custom tileset** registers a local mapping PNG by matching its filename to a tile definition in an installed provider. Use a 1024-pixel-wide sheet with 256-pixel rows, at most 16 MiB and 16,384 pixels high. The provider supplies game textures. Keep the mod dependency enabled. The isolated launcher only supports standalone maps.
 
@@ -101,6 +109,7 @@ node --test tests/*.test.mjs
 & $py -B tests/editor_ui.py --world
 & $py -B tests/authoring_ui.py
 & $py -B tests/rooms_ui.py
+& $py -B tests/loot_ui.py
 & $py -B tests/zones_ui.py
 & $py -B tests/vehicles_ui.py
 & $py -B tests/playtest.py --vehicle-probe --control --reload

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import {forestPresets,foliageGroups} from "./foliage.js"
+import {forestBiomes,forestPresets,foliageGroups} from "./foliage.js"
 import {createForestStroke} from "./forest.js"
 import {clamp} from "./model.js"
 
@@ -10,15 +10,15 @@ const explanations={
   replace:"Replaces existing foliage where a new plant lands. Empty spots can grow too.",
   erase:"Density controls how much to remove. Set it to 100% to clear every eligible plant."
 }
-const colors={treeConifers:"#5ac0a0",treeHardwoods:"#97cf73",treeSmall:"#b8d882",shrubs:"#66b970",
+const generationDefaults={generation:"fixed",biome:230,jumbo:25}
+const colors={treeProcedural:"#7fdbb3",treeConifers:"#5ac0a0",treeHardwoods:"#97cf73",treeSmall:"#b8d882",shrubs:"#66b970",
   understory:"#91ae59",wildflowers:"#f9a8ad",grass:"#d1df7a",dryGrass:"#edbf6b"}
 const freshSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0]
-const keys=["size","density","feather","clustering","spacing"]
+const keys=["size","density","feather","clustering","spacing","jumbo"]
 const copy=object=>JSON.parse(JSON.stringify(object))
 const dimensions=(box)=>box[2]+" × "+box[3]
 
-// The panel owns brush recipes only. A stroke places ordinary map sprites
-// through World.set so existing save, recovery, history and export paths apply.
+// The panel owns brush recipes only. Placement and history live in the stroke engine.
 export function installForest(ctx){
   const {s,view,tex,canvas,catalog,actions,api,zones,modal,btn,ico,option,escape:esc,fail,notice,setTool}=ctx
   const panel=$("#forest-panel"),left=$("aside.left"),dialog=$("#dialog")
@@ -27,9 +27,11 @@ export function installForest(ctx){
   let selected="mixed",saved={},changed=false,reference,stroke,ghost,snapshot,footprint,savedRequest=0
   const initialSeeds=new Map(forestPresets.map(p=>[p.id,freshSeed()]))
   let config=defaults(forestPresets[0])
+  let fixedScope="all"
   const active=()=>s.tool==="forest"
+  const procedural=()=>config.generation==="procedural"
   function defaults(preset){
-    return {...copy(preset.settings),excluded:[],seed:initialSeeds.get(preset.id),
+    return {...generationDefaults,...copy(preset.settings),excluded:[],seed:initialSeeds.get(preset.id),
       naturalOnly:true,protectZones:true,shuffle:false,mode:"add",eraseScope:"all"}
   }
   const activeTiles=g=>g.tiles.filter(t=>!config.excluded.includes(t.id))
@@ -48,8 +50,9 @@ export function installForest(ctx){
     selected=id
     changed=false
     const original=preset()
-    config=original?defaults(original):copy(saved[id].settings)
-    config.eraseScope??="all"
+    config=original?defaults(original):{...generationDefaults,...copy(saved[id].settings)}
+    config.eraseScope??=procedural()?"procedural":"all"
+    fixedScope="all"
     config.excluded=config.excluded.filter(id=>allTiles.has(id))
     for(const g of groups)config.weights[g.id]??=0
     render()
@@ -65,8 +68,8 @@ export function installForest(ctx){
     choices.value=selected
   }
   function saveDialog(){
-    const current=saved[selected],name=current?.name||preset()?.label+" copy"
-    modal("Save forest brush",'<p>Keep the mix, size, seed, mode and protection settings for other maps on this computer.</p>'+
+    const current=saved[selected],name=current?.name||(procedural()?forestBiomes[config.biome]+" brush":preset()?.label+" copy")
+    modal("Save forest brush",'<p>Keep the '+(procedural()?"biome, jumbo marker share":"mix")+', size, seed, mode and protection settings for other maps on this computer.</p>'+
       '<form id="forest-name-form"><label>Brush name<input id="forest-name" required maxlength="48" value="'+esc(name)+'"></label></form>',
       (current?'<button class="button" id="forest-remove">Delete…</button><div class="grow"></div>'+
         '<button class="button" id="forest-copy">Save as new</button>':btn("close","Cancel",null,"button"))+
@@ -196,10 +199,18 @@ export function installForest(ctx){
       '<div class="forest-scroll"><div class="forest-presets"><select id="forest-preset" aria-label="Forest preset"></select>'+
       '<button id="forest-reset" title="Reset to preset">'+ico("RotateCcw")+'</button>'+
       '<button id="forest-save" title="Save this brush">'+ico("Save")+'</button></div>'+
+      '<div class="forest-tabs forest-generation" role="group" aria-label="Forest generation">'+
+      '<button data-generation="fixed" title="Place the selected mix of foliage tiles">Fixed tiles</button>'+
+      '<button data-generation="procedural" title="Let Zomboid grow trees from biome markers">Procedural</button></div>'+
       '<p id="forest-description">'+esc(preset()?.description||"Saved on this computer.")+'</p>'+
+      '<div id="forest-generation-controls">'+
+      '<label class="forest-filter">Biome<select id="forest-biome">'+Object.entries(forestBiomes).map(([red,name])=>option(red,name)).join("")+'</select></label>'+
+      numeric("jumbo","Jumbo %","Share of large native markers. Zomboid determines final tree sizes.")+
+      '<p>Paint on stock grass. Only marked squares get this biome. Preview trees are estimates. Zomboid can grow a trunk nearby or choose shrubs, grass or rocks.</p></div>'+
       '<div class="forest-tabs">'+Object.entries(labelMode).map(([key,name])=>'<button data-plant-mode="'+key+'">'+name+'</button>').join("")+'</div>'+
       '<label class="forest-filter">Remove<select id="forest-erase-scope">'+option("all","All foliage")+
-      option("trees","Trees only")+option("cover","Ground cover & shrubs")+option("mix","Selected variants")+'</select></label>'+
+      option("procedural","Your markers only")+option("trees","Trees only")+option("cover","Ground cover & shrubs")+
+      option("mix","Selected variants")+'</select></label>'+
       '<p id="forest-mode-note"></p><div class="forest-controls">'+
       '<div class="forest-shape"><span>Shape</span><div class="forest-tabs">'+
       '<button data-shape="circle">'+ico("CircleDot")+'Round</button><button data-shape="square">'+ico("Square")+'Square</button></div></div>'+
@@ -219,14 +230,24 @@ export function installForest(ctx){
       '<button title="Randomize seed" id="forest-random">'+ico("RefreshCw")+'</button></div>'+
       checks("shuffle","New seed after each stroke")+checks("naturalOnly","Natural ground only")+
       checks("protectZones","Protect road and parking zones")+
-      '<p>Works on floor 0. Respects hidden and locked layers. The seed controls repeatable patterns.</p></div></div>'+
+      '<p>Works on floor 0. Respects hidden and locked layers. The seed repeats the brush pattern.</p></div></div>'+
       '<div class="forest-foot"><div id="forest-feedback" role="status"></div>'+
       '<button id="forest-apply" class="primary"></button></div>'
     savedChoices()
     $("#forest-preset").onchange=e=>selectPreset(e.target.value)
     $("#forest-reset").onclick=()=>selectPreset(selected)
     $("#forest-save").onclick=saveDialog
-    $("#forest-erase-scope").value=config.eraseScope
+    $("#forest-biome").value=config.biome
+    $("#forest-biome").onchange=e=>{config.biome=+e.target.value;modify()}
+    for(const b of panel.querySelectorAll("[data-generation]"))b.onclick=()=>{
+      if(config.generation===b.dataset.generation)return
+      config.generation=b.dataset.generation
+      if(procedural()){
+        fixedScope=config.eraseScope
+        config.eraseScope="procedural"
+      }else config.eraseScope=fixedScope
+      modify()
+    }
     $("#forest-erase-scope").onchange=e=>{config.eraseScope=e.target.value;modify()}
     $("#forest-close").onclick=()=>{setTool("brush");canvas.focus()}
     for(const key of keys)bindNumber(key,key==="size"?1:0,key==="spacing"?5:key==="size"?101:100,
@@ -272,7 +293,10 @@ export function installForest(ctx){
       if(reference?.world!==s.world||!reference.rows)
         return reference?.failed?"Reopen the tool to retry loading zone protection.":"Reading protected zones…"
     }
-    if(config.mode!=="erase"||config.eraseScope==="mix"){
+    const markerOnly=config.mode==="erase"?config.eraseScope==="procedural":procedural()
+    if(markerOnly){
+      if(s.hidden.has("Vegetation")||s.locked.has("Vegetation"))return "Show and unlock the Vegetation layer."
+    }else if(config.mode!=="erase"||config.eraseScope==="mix"){
       const mix=groups.filter(g=>config.weights[g.id]&&activeTiles(g).length)
       if(!mix.length)return "Choose at least one foliage group."
       if(config.mode!=="erase"&&!mix.some(g=>!s.hidden.has(g.layer)&&!s.locked.has(g.layer)))return "Show and unlock a foliage layer."
@@ -282,16 +306,25 @@ export function installForest(ctx){
   function sync(){
     if(!active()||panel.hidden)return
     resetPreview()
-    const off=config.mode==="erase"
-    $("#forest-mixture").hidden=off&&config.eraseScope!=="mix"
-    $(".forest-filter").hidden=!off
+    const off=config.mode==="erase",native=procedural()
+    if(native&&!off)ctx.ensureTrees()
+    $("#forest-description").hidden=native
+    $("#forest-generation-controls").hidden=!native||off
+    $("#forest-mixture").hidden=native||off&&config.eraseScope!=="mix"
+    const scope=$("#forest-erase-scope")
+    scope.closest(".forest-filter").hidden=!off
+    scope.querySelector('[value="mix"]').disabled=native
+    scope.value=config.eraseScope
+    $("#forest-naturalOnly").checked=native&&!off||config.naturalOnly
+    $("#forest-naturalOnly").disabled=native&&!off
     $("#forest-mix-note").textContent=off?"Only checked groups will be erased. Click a group to choose variants.":"Click a group to choose plants. Numbers are relative weights."
-    $("#forest-mode-note").textContent=explanations[config.mode]
+    $("#forest-mode-note").textContent=off&&config.eraseScope==="procedural"?
+      "Only procedural markers you painted will be removed. Imported trees and fixed tiles stay in place.":explanations[config.mode]
     $("#forest-reset").disabled=!changed
     $("#forest-save").classList.toggle("unsaved",changed)
     $("#forest-spacing").closest(".forest-slider").hidden=off
-    for(const b of panel.querySelectorAll("[data-plant-mode],[data-shape]")){
-      const on=b.dataset.plantMode===config.mode||b.dataset.shape===config.shape
+    for(const b of panel.querySelectorAll("[data-generation],[data-plant-mode],[data-shape]")){
+      const on=b.dataset.generation===config.generation||b.dataset.plantMode===config.mode||b.dataset.shape===config.shape
       b.setAttribute("aria-pressed",String(on));b.classList.toggle("on",on)
     }
     panel.dataset.mode=config.mode
@@ -301,9 +334,9 @@ export function installForest(ctx){
     status.textContent=message||(!area?"Use V to select an area for filling.":"Selection uses full strength at its edges.")
     status.classList.toggle("warn",!!message)
     const apply=$("#forest-apply")
-    apply.textContent=(off?"Erase foliage":"Fill selection")+(area?" · "+dimensions(area):"")
+    apply.textContent=(off?(config.eraseScope==="procedural"?"Erase markers":"Erase foliage"):"Fill selection")+(area?" · "+dimensions(area):"")
     apply.disabled=!!message||!area
-    mixture()
+    if(!native)mixture()
   }
   function resize(step){
     const size=$("#forest-size")
@@ -383,9 +416,11 @@ export function installForest(ctx){
     cancel()
     if(snapshot){randomize();modify()}
     feedback.textContent=count?verb+count.toLocaleString()+(count===1?" square":" squares"):"No changes here. Check density or try a new seed."
-    feedback.title=groups.filter(g=>counts[g.id]).map(g=>g.label+" "+counts[g.id]).join(" · ")
-    if(!count)notice("Check terrain, existing plants, density, layers and the selection.")
-    if(count&&config.mode!=="erase")feedback.title+=" · Color and blooms change with the seasons."
+    feedback.title=counts.treeProcedural?counts.treeProcedural+" procedural markers":
+      groups.filter(g=>counts[g.id]).map(g=>g.label+" "+counts[g.id]).join(" · ")
+    if(!count)notice(procedural()&&config.mode!=="erase"?"Use stock grass. Check existing plants, tree spacing and the selection.":
+      "Check terrain, existing plants, density, layers and the selection.")
+    if(count&&config.mode!=="erase"&&!procedural())feedback.title+=" · Color and blooms change with the seasons."
   }
   async function fill(){
     const area=s.selection,world=s.world
@@ -438,7 +473,7 @@ export function installForest(ctx){
       for(const tile of footprint.tiles){
         if(tile.x<l||tile.x>right||tile.y<t||tile.y>bottom)continue
         if(tile.id&&k>=12&&n<=39){
-          view.drawSprite(c,tile.id,tile.x,tile.y,0,tile.layer,.52)
+          view.drawSprite(c,tile.id,tile.x,tile.y,0,tile.layer,.52,tile.biome)
         }else{
           const [a,b]=view.project(tile.x+.5,tile.y+.5)
           const radius=clamp(k*.2,1,6)

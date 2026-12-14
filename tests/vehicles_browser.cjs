@@ -28,10 +28,9 @@ async function run(){
   const field=k=>page.evaluate(k=>mapper.state.world.doc[k],k)
   const shot=name=>page.screenshot({path:file(name+".png")})
   const open=async()=>{
-    await page.goto(url);await ready();await act("projects")
-    await click('button[data-load="0"]')
-    await page.waitForFunction(()=>mapper.state.world.doc.origin.join()==="32,46")
-    await ready()
+    await page.goto(url);await ready()
+    assert.deepEqual(await field("origin"),[32,46])
+    assert.equal(await loc("#saved").textContent(),"Saved")
   }
   const goto=async(x,y)=>{
     await act("goto");await input("#gx",8192+x);await input("#gy",11776+y);await input("#gz",0)

@@ -1,5 +1,9 @@
 # Buildings and prefabs
 
+## Select room types
+
+The room brush (**M**), **Edit room**, **Ground room** and **Upper room** share a searchable dropdown. Type any part of the name, such as `police`. Search ignores case. Selecting a result preserves the exact ID. Use the arrow keys and **Enter** to choose, **Escape** to restore the previous choice, or the dropdown arrow to browse the complete list. **Edit room** also supports custom names.
+
 ## Build a house
 
 1. On empty ground, press **V** and select an 8 × 7 interior. Allow one more square along the east and south sides for exterior walls. Without a selection, the editor centers the plan in the viewport.
@@ -25,7 +29,9 @@ Select a single straight exterior wall tile with **V**. Open **Buildings → Ope
 
 1. Select the finished building and open **Buildings → Prefabs**.
 2. Enter a name and choose **Save selection**. The snapshot includes painted layers across all levels, ground openings and completely enclosed room rectangles. If the selection ends at a room's east or south edge, the outside wall strips are included automatically.
-3. Select another location and place the saved prefab. **Download** writes a portable `.prefab.json` file. Use **Import** to add that file in a different browser or on another editor port.
+3. Select another location, choose the saved design under **Reusable building** and click **Place building**. **Download** writes a portable `.prefab.json` file. Use **Import** to add that file in a different browser or on another editor port.
+
+A selection can include landscaping. [Procedural forest markers](forests.md#choose-how-trees-grow) keep their biome when placed with a prefab. Make sure the new site has suitable grass for them.
 
 The library lives in this browser's local storage for the editor address. Download important prefabs before clearing browser data. Prefabs can cover up to 128 × 128 squares, 100,000 painted tiles and 512 rooms. Uploaded JSON files can be up to 4 MiB. A prefab records the layout and sprite IDs. Install matching custom artwork separately. World metadata, gameplay zones, road areas and the original spawn remain with the project.
 

@@ -6,9 +6,13 @@ import {Viewport} from "./render.js"
 import {installTransforms} from "./transforms.js"
 import {installBuildings} from "./buildings.js"
 import {installRooms,appendRooms} from "./rooms.js"
+import {roomField,wireRoomField} from "./rooms.js"
 import {installAuthor} from "./author.js"
+import {installLootInspector} from "./loot.js"
 import {installZoneTool} from "./zone_tool.js"
 import {installForest} from "./forest_panel.js"
+import {TreePreview,treeMarker} from "./tree_preview.js"
+import {forestBiomes} from "./foliage.js"
 
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)]
 const canvas=$("#scene"), mini=$("#mini"), dialog=$("#dialog"), menu=$("#menu")
@@ -28,12 +32,12 @@ const s={layer:"Vegetation",tile:picks[0],tool:"brush",floor:0,hidden:new Set(),
 const active=()=>s.floor+"_"+s.layer
 let view, tex, catalog, index, byId, current, drag, clipboard, space=false, timer, job
 const actions={}
-let orientation=()=>{},author=()=>{},zones,forest
+let orientation=()=>{},author=()=>{},zones,forest,loot
 for(const e of $$("[data-icon]"))e.outerHTML=ico(e.dataset.icon)
 
-async function api(path,data,binary=false){
+async function api(path,data,binary=false,keepalive=false){
   const response=await fetch("/api/"+path,data===undefined?{}:{
-    method:"POST",headers:{"X-Mapper":token},body:data instanceof Blob?data:JSON.stringify(data)})
+    method:"POST",keepalive,headers:{"X-Mapper":token},body:data instanceof Blob?data:JSON.stringify(data)})
   if(!response.ok)throw Error((await response.json()).error||"Request failed")
   return binary?response.blob():response.json()
 }
@@ -56,8 +60,33 @@ const log=lines=>'<div class="log">'+lines.map(escape).join("<br>")+'</div>'
 actions.close=()=>dialog.close()
 
 // Project files, separate recovery snapshots and serialized writes.
-let writes=Promise.resolve(), autosave
+let writes=Promise.resolve(), autosave, viewTimer
+const camera=()=>({x:view.x,y:view.y,floor:s.floor,scale:view.scale,iso:view.iso})
+function rememberView(force=false){
+  if(!current?.saved)return
+  clearTimeout(viewTimer)
+  const position=camera()
+  const fingerprint=JSON.stringify(position)
+  if(!force&&current.position===fingerprint)return
+  current.position=fingerprint
+  // Only this small navigation record may outlive the tab. A failed preference
+  // write never changes the result of a map save.
+  return api("last-view?key="+current.id,position,false,true).catch(()=>{
+    notice("Could not remember the current view. Project files are unaffected.",true)
+  })
+}
+function afterDraw(){
+  status()
+  if(!current?.saved)return
+  const fingerprint=JSON.stringify(camera())
+  if(current.drawn===fingerprint)return
+  current.drawn=fingerprint
+  clearTimeout(viewTimer)
+  if(current.position!==fingerprint)viewTimer=setTimeout(rememberView,600)
+}
+window.addEventListener("pagehide",()=>rememberView())
 const changed=()=>{
+  if(s.world.doc.proceduralTrees)ensureTrees()
   $("#title").textContent=s.world.doc.name
   $("#status").textContent="Validate"
   $("#saved").textContent="Unsaved changes"
@@ -78,6 +107,11 @@ async function save(auto=false){
   writes=pending.catch(()=>{})
   try{await pending}
   catch(err){if(record===current)$("#saved").textContent="Save failed";throw err}
+  if(record!==current)return
+  if(!auto){
+    record.saved=true
+    await rememberView(true)
+  }
   if(record!==current||rev!==s.world.revision)return
   if(auto)record.recovery=rev
   else record.dirty=false
@@ -103,10 +137,30 @@ async function replaceFrom(request,title,apply){
     else if(!opening.isConnected&&ticket===transition)fail(error)
   }
 }
-function openDoc(doc,id=fresh(),status="Example"){
+function ensureTrees(){
+  if(view.trees)return
+  const world=s.world,doc=world.doc
+  // Load on first use for blank maps as well as on import. Ignore late replies.
+  view.trees=new TreePreview(doc,catalog)
+  api("tree-preview",{origin:doc.origin,size:doc.size}).then(data=>{
+    if(s.world!==world)return
+    view.trees=new TreePreview(doc,catalog,data)
+    inspector()
+    view.dirty()
+  }).catch(()=>{
+    if(s.world===world)notice("Biome data unavailable. Showing a mixed tree preview.")
+  })
+}
+function openDoc(doc,id=fresh(),status="Example",position=null){
   clearTimeout(autosave)
-  current={id,dirty:false}
+  clearTimeout(viewTimer)
+  current={id,dirty:false,saved:status==="Saved"||status==="Recovered"}
   s.world=new World(doc,changed)
+  s.sample=null
+  s.sampleBiome=undefined
+  if(treeMarker(s.tile))s.tile=picks[0]
+  view.trees=null
+  if(doc.vanilla||doc.proceduralTrees)ensureTrees()
   s.hidden.clear();s.locked.clear()
   if(!s.world.layers.includes(s.layer))s.layer="Floor"
   $("#source").hidden=!doc.vanilla
@@ -118,7 +172,15 @@ function openDoc(doc,id=fresh(),status="Example"){
   $("#status").textContent="Validate"
   $("#mapdims").textContent=doc.size.join(" × ")+(doc.size[0]*doc.size[1]===1?" cell":" cells")
   dialog.close()
-  view.home();setTool("brush");refresh()
+  view.home()
+  if(position){
+    s.floor=clamp(position.floor,s.world.minZ,s.world.maxZ)
+    view.iso=position.iso
+    view.scale=clamp(position.scale,.4,192)
+    view.center(position.x,position.y)
+  }
+  current.position=JSON.stringify(camera())
+  setTool("brush");refresh()
   if(["New project","Imported"].includes(status))changed()
   if(status==="Recovered"){current.dirty=true;current.recovery=0}
 }
@@ -137,7 +199,10 @@ actions.projects=async()=>{
     try{
       const r=rows[el.dataset.load]
       await replaceFrom(()=>api("load?key="+r.key+(r.recovery?"&recovery=1":"")),"Opening project",
-        doc=>openDoc(doc,r.key,r.recovery?"Recovered":"Saved"))
+        doc=>{
+          openDoc(doc,r.key,r.recovery?"Recovered":"Saved")
+          return rememberView(true)
+        })
     }catch(err){fail(err)}
   }
 }
@@ -252,8 +317,9 @@ function imagesLoaded(thumb){
     iconFrame=null
     for(const el of visiblePics)tex.icon(el,el.dataset.pic)
     const current=$("#activeTile canvas")
-    if(current)tex.icon(current,s.tile)
+    if(current)tex.icon(current,current.dataset.pic)
     forest?.icons()
+    loot?.icon()
     orientation()
     tex.trimSheets()
   })
@@ -270,7 +336,7 @@ function library(reset=false){
   const sheet=$("#sheet").value
   const list=cat==="Quick picks"&&!text[0]?picks:cat==="Favorites"?[...favorites]:cat==="Recent"?recent:null
   results=(list?list.map(id=>byId.get(id)).filter(Boolean):index)
-    .filter(t=>(!group||t.cat===group)&&(!sheet||t.id===sheet+"_"+t.n)&&text.every(term=>t.terms.includes(term)))
+    .filter(t=>(!group||t.cat===group||(group==="Doors"&&t.door))&&(!sheet||t.id===sheet+"_"+t.n)&&text.every(term=>t.terms.includes(term)))
   $("#tilecount").textContent=results.length.toLocaleString()+" tiles"
   toggle("favorites",cat==="Favorites");toggle("recent",cat==="Recent")
   observer.disconnect();visiblePics.clear()
@@ -287,7 +353,16 @@ function more(){
     const b=document.createElement("button")
     b.className="tile"+(t.id===s.tile?" chosen":"")
     b.title=t.label+"\n"+t.id;b.dataset.id=t.id
-    b.innerHTML=pic(t.id)+"<span>"+escape(t.label)+"</span>"+(favorites.has(t.id)?ico("Star"):"")
+    let caption="<span>"+escape(t.label)+"</span>"
+    if(t.door){
+      const d=t.door
+      b.classList.add("door")
+      b.classList.toggle("art-only",d.open)
+      b.title+="\n"+d.hint
+      b.setAttribute("aria-label",d.label)
+      caption="<span>"+escape(d.frame?d.name:d.style)+"</span><small>"+escape(d.badge)+"</small>"
+    }
+    b.innerHTML=pic(t.id)+caption+(favorites.has(t.id)?ico("Star"):"")
     b.onclick=()=>choose(t.id)
     $("#tiles").append(b);observer.observe(b.firstChild)
   }
@@ -307,7 +382,10 @@ actions.star=()=>{
   localStorage.setItem("favorites",JSON.stringify([...favorites]))
   library();inspector()
 }
-function choose(id,layer=suggestLayer(id,catalog)){
+function choose(id,layer=suggestLayer(id,catalog),sample=null){
+  s.sample=sample
+  s.sampleFloor=sample?s.floor:null
+  s.sampleBiome=sample&&treeMarker(id)?s.world.treeBiome(s.floor+"_"+layer,...sample):undefined
   s.tile=id;s.layer=layer
   recent=[id,...recent.filter(v=>v!==id)].slice(0,48)
   localStorage.setItem("recent",JSON.stringify(recent))
@@ -317,16 +395,29 @@ function choose(id,layer=suggestLayer(id,catalog)){
 }
 function inspector(){
   const f=tex.frame(s.tile), t=byId.get(s.tile)
-  $("#activeTile").innerHTML=pic(s.tile)+'<div class="grow"><b>'+escape(t?.label||"Missing tile")+'</b><small>'+escape(t?.cat||f.sheet)+'</small></div>'+btn("star","","Star",favorites.has(s.tile)?"on":"","Toggle favorite")
-  tex.icon($("#activeTile canvas"),s.tile)
+  view.trees?.update()
+  const native=!f.bounds&&view.trees&&treeMarker(s.tile)
+  const preview=!f.bounds&&s.sample&&view.trees?.resolve(s.tile,...s.sample,s.sampleBiome)
+  const visual=preview?.base
+  const label=s.sampleBiome?"Procedural tree marker":native?"Native tree marker":preview?(visual?tex.frame(visual).meta.label:
+    s.tile.startsWith("e_stumps_")?"Native stump":"Native tree"):t?.door?.name||t?.label||"Missing tile"
+  const detail=s.sampleBiome?forestBiomes[s.sampleBiome]+" · Preview only":
+    native?"Preview only · "+(tex.frame(visual||s.tile).meta?.label||"Mixed trees"):t?.door?.detail||t?.cat||f.sheet
+  $("#activeTile").innerHTML=pic(visual||s.tile)+'<div class="grow"><b>'+escape(label)+'</b><small>'+escape(detail)+'</small></div>'+btn("star","","Star",favorites.has(s.tile)?"on":"","Toggle favorite")
+  $("#activeTile").classList.toggle("door",!!t?.door)
+  $("#activeTile").title=t?.door?t.label+"\n"+t.door.hint:""
+  tex.icon($("#activeTile canvas"),visual||s.tile)
   const props=Object.entries(f.props).filter(([k])=>!["CustomName","GroupName"].includes(k))
+  const inspect=loot?.sampled()?btn("sampleLoot","Inspect loot","PackageOpen"):""
   $("#inspector").innerHTML=prop("Tile",s.tile)+prop("On layer",(s.world.counts[active()]||0).toLocaleString()+" tiles")+
-    props.slice(0,2).map(([k,v])=>prop(k,v||"Yes")).join("")+btn("details","Tile properties","ChevronRight")
+    (t?.door?'<div class="door-hint">'+escape(t.door.hint)+'</div>':
+      props.slice(0,2).map(([k,v])=>prop(k,v||"Yes")).join(""))+btn("details","Tile properties","ChevronRight")+inspect
 }
 actions.details=()=>{
-  const f=tex.frame(s.tile)
+  const f=tex.frame(s.tile),door=byId.get(s.tile)?.door
   modal("Tile properties",prop("Sprite ID",s.tile)+prop("Suggested layer",layerName(suggestLayer(s.tile,catalog)))+
-    (f.meta?.defined?"":'<p class="warn">No matching game tile definition.</p>')+
+    (door?"<p><b>"+escape(door.label)+"</b><br>"+escape(door.hint)+"</p>":"")+
+    (s.sampleBiome?prop("WorldGen biome",forestBiomes[s.sampleBiome]):f.meta?.defined?"":'<p class="warn">No matching game tile definition.</p>')+
     '<div class="list">'+Object.entries(f.props).map(([k,v])=>prop(k,v||"Yes")).join("")+'</div>',btn("close","Done",null,"button"))
 }
 
@@ -344,7 +435,8 @@ const tools={
   road:["Route","Road","T","Drag to lay asphalt and a navigation zone"],
   room:["HousePlus","Room","M","Drag the room’s inner footprint"],
   spawn:["MapPin","Player spawn","P","Click to place the player start"],
-  pick:["Pipette","Sample","I","Click a square to pick its top visible tile"]
+  pick:["Pipette","Sample","I","Click a square to pick its top visible tile"],
+  inspect:["PackageOpen","Inspect loot","Q","Click a highlighted container · Page Up or Down to change floor"]
 }
 const glyphs={Floor:"Layers",FloorOverlay:"Blend",Walls:"BrickWall",Frames:"PanelsTopLeft",Doors:"DoorClosed",
   Windows:"AppWindow",Furniture:"Sofa",Furniture2:"Boxes",Vegetation:"Sprout",Roof:"House"}
@@ -380,8 +472,10 @@ function setTool(tool){
     $("#selection").hidden=true
     zones.enter(options)
   }else if(tool==="room"){
-    options.innerHTML='Room type<select aria-label="Room type">'+["livingroom","bedroom","bathroom","kitchen","garage","storage","office","hall","shed","laundry"].map(v=>option(v)).join("")+'</select>'+btn("objects","Objects","Settings2")
-    const sel=$("#options select");sel.value=s.room;sel.onchange=()=>s.room=sel.value
+    options.innerHTML=roomField("room-brush","Room type")+btn("objects","Objects","Settings2")
+    wireRoomField("room-brush",s.roomTypes,s.room,name=>{s.room=name;canvas.focus()})
+  }else if(tool==="inspect"){
+    options.innerHTML='<span id="loot-hint">Click a highlighted container</span>'
   }else options.textContent=tools[tool][1]
   view.dirty()
 }
@@ -491,13 +585,14 @@ actions.copy=()=>{
   const tiles=[]
   for(const [x,y] of points(s.selection)){
     const t=s.world.tile(active(),x,y)
-    if(t)tiles.push([x-a,y-b,t])
+    if(t)tiles.push([x-a,y-b,t,s.world.treeBiome(active(),x,y)])
   }
   if(!tiles.length)throw Error("No tiles on the selected layer.")
   clipboard={w,h,tiles,layer:s.layer}
   notice("Copied "+tiles.length+" tiles · Ctrl+V to paste")
 }
 actions.delete=()=>{
+  if(s.tool==="inspect")return notice("Switch to a tile tool to erase a selection.")
   if(s.tool==="zones")return actions.zoneDelete()
   if(s.tool==="forest")return notice("Choose Erase and apply the forest brush to remove only foliage.")
   if(!s.selection)throw Error("Select an area first with V.")
@@ -505,11 +600,15 @@ actions.delete=()=>{
   transaction("Erase area",()=>s.world.paint(active(),s.selection,null))
 }
 actions.cutTiles=()=>{
-  if(s.tool==="forest")return notice("Switch to a tile tool to cut the current layer.")
+  if(["forest","inspect"].includes(s.tool))return notice("Switch to a tile tool to cut the current layer.")
   canPaint();actions.copy();actions.delete()
 }
 actions.paste=()=>{
   if(!clipboard)throw Error("Copy an area first.")
+  if(clipboard.tiles.some(t=>t[3]!=null)){
+    if(s.floor!==0)throw Error("Paste procedural trees on floor 0.")
+    ensureTrees()
+  }
   canPaint(clipboard.layer);s.layer=clipboard.layer
   setTool("brush")
   s.selection=null;s.paste=clipboard
@@ -525,7 +624,8 @@ function road(a,b){
 }
 function stroke(a,b){
   const n=s.size,o=Math.floor(n/2)
-  for(const [x,y] of line(a,b))s.world.paint(active(),[x-o,y-o,n,n],drag.tool==="erase"?null:s.tile)
+  const erase=drag.tool==="erase"
+  for(const [x,y] of line(a,b))s.world.paint(active(),[x-o,y-o,n,n],erase?null:s.tile,erase?undefined:s.sampleBiome)
 }
 function cancelDrag(){
   if(drag?.tool==="forest")forest.cancel()
@@ -546,19 +646,20 @@ canvas.onpointerdown=e=>{
     if(tool==="pick"){
       for(const l of world.layersAt(x,y,s.floor).slice().reverse()){
         const id=world.tile(s.floor+"_"+l,x,y)
-        if(id&&!s.hidden.has(l)){choose(id,l);return}
+        if(id&&!s.hidden.has(l)){choose(id,l,[x,y]);return}
       }
       return notice("No visible tile on this floor.")
     }
+    if(tool==="inspect")return loot.inspect(x,y)
     if(tool==="zones")return zones.pick(x,y)
     if(tool==="spawn")return transaction("Spawn",()=>world.assign("spawn",[x,y,s.floor]))
     if(tool==="road"&&s.floor)throw Error("Roads belong on floor 0.")
     if(!["select","pan","room","forest"].includes(tool))canPaint(tool==="road"?"Floor":s.layer)
-    if(tool==="fill")return transaction("Fill",()=>world.fill(active(),x,y,s.tile,s.selection))
+    if(tool==="fill")return transaction("Fill",()=>world.fill(active(),x,y,s.tile,s.selection,s.sampleBiome))
     if(tool==="paste"){
       const {w,h,tiles}=s.paste
       if(!world.inside(x+w-1,y+h-1))throw Error("The pasted area extends beyond the map.")
-      transaction("Paste",()=>{for(const [i,j,id] of tiles)world.set(active(),x+i,y+j,id)})
+      transaction("Paste",()=>{for(const [i,j,id,biome] of tiles)world.set(active(),x+i,y+j,id,biome)})
       s.selection=[x,y,w,h];setTool("select");refresh();return
     }
     canvas.setPointerCapture(e.pointerId)
@@ -603,8 +704,8 @@ canvas.onpointerup=e=>{
   if(tool==="select"){s.selection=box;refresh()}
   else if(tool==="forest"){world.commit();forest.finish()}
   else if(tool!=="pan")transaction(tools[tool][1],()=>{
-    if(tool==="rect")world.paint(active(),box,s.tile)
-    if(tool==="line")for(const [x,y] of line(start,last))world.set(active(),x,y,s.tile)
+    if(tool==="rect")world.paint(active(),box,s.tile,s.sampleBiome)
+    if(tool==="line")for(const [x,y] of line(start,last))world.set(active(),x,y,s.tile,s.sampleBiome)
     if(tool==="road"){
       world.paint("0_Floor",box,"blends_street_01_80")
       world.assign("roads",[...world.doc.roads,box])
@@ -646,6 +747,7 @@ for(const mode of ["check","test","export"])actions[mode]=async()=>{
     (doc.vanilla&&mode==="export"?distributionWarning("map"):"")+
     prop("Cells",doc.size.join(" × ")+" at "+doc.origin.join(", "))+
     prop("Spawn",s.world.absolute(...doc.spawn).join(", ")+" · Floor "+doc.spawn[2])+prop("Rooms",doc.rooms.length)+
+    (s.world.proceduralCount?prop("Procedural markers",s.world.proceduralCount.toLocaleString()):"")+
     '<h3>Validation</h3>'+report+(mode==="test"?'<p>Build the mod first. You can then launch a separate offline game profile for a new save.</p>':
     mode==="export"?'<p>The build includes a local mod and a private Workshop package. Nothing is uploaded.</p>':""),
     (mode==="export"?btn("editable","Editable ZIP","FileArchive","button"):"")+
@@ -678,6 +780,8 @@ function displayJob(){
       prop("Spawn",info.spawn.join(", "))+'<p><small>'+escape(r.path)+'</small></p>'
     if(info.native)body+=prop("Native files unchanged",info.native.identical+" / "+info.native.total)+
       prop("Squares edited",info.native.edits)+prop("Original files","Verified intact")
+    if(info.proceduralTrees)body+=prop("Procedural markers",info.proceduralTrees.toLocaleString())+
+      '<p>Check the forest in a fresh save. Zomboid chooses the final plants and trunk positions.</p>'
     if(info.heatChanges?.chunks){
       const {chunks,peak}=info.heatChanges
       body+='<div id="heat-changes">'+prop("Zombie heat",chunks+(chunks===1?" chunk":" chunks")+" changed · Peak "+peak+"/255")+'</div>'
@@ -741,7 +845,8 @@ actions.launch=async el=>{
 
 const menus={
   Map:[["atlas","Vanilla atlas & conflicts"],["source","Source and changes"],["reference","Reference zones"],null,
-    ["forestTool","Forest brush","W"],["buildings","Building designer…"],["prefabs","Prefab library"],["checkRooms","Check rooms"],["zoneTool","Select zones","Z"],["features","Zones and overlays…"],["loot","Loot preview…"],null,
+    ["forestTool","Forest brush","W"],["buildings","Building designer…"],["prefabs","Prefab library"],["checkRooms","Check rooms"],["zoneTool","Select zones","Z"],["features","Zones and overlays…"],
+    ["inspectLoot","Inspect container loot","Q"],["loot","Loot preview…"],null,
     ["modsettings","Mod details & dependencies…"],["custom","Add custom tileset…"]],
   File:[["new","New project"],["projects","Open project","Ctrl+O"],["starter","Open Alder Rest"],["atlas","Import vanilla cells…"],["import","Import project or map…"],null,
     ["save","Save","Ctrl+S"],["duplicate","Save a copy…"],["backup","Download .zmap"],["editable","Export editable ZIP"],null,
@@ -820,30 +925,34 @@ window.addEventListener("keyup",e=>{if(e.key===" ")endPan()})
 window.addEventListener("blur",()=>{endPan();if(drag)cancelDrag()})
 
 async function start(){
-  const [data,assets]=await Promise.all([api("starter"),api("catalog")])
+  const [data,assets]=await Promise.all([api("startup"),api("catalog")])
   if(data.layers.join()!==LAYERS.join())throw Error("Mismatched layer definitions.")
+  s.roomTypes=data.roomTypes
   catalog=assets
   index=createIndex(catalog);byId=new Map(index.map(t=>[t.id,t]))
   tex=new Textures(catalog,imagesLoaded)
   view=new Viewport(canvas,mini,s,tex)
-  view.onDraw=status
+  view.onDraw=afterDraw
   orientation=installTransforms({s,tex,catalog,choose,notice})
   const context={s,view,tex,catalog,actions,modal,notice,refresh,transaction,setTool,btn,escape,prop,api,fail,
     go,option,field,number,openDoc,replaceFrom,save}
   installBuildings(context)
   installRooms({...context,ico})
   zones=installZoneTool({...context,canvas})
-  forest=installForest({...context,canvas,zones,ico})
+  forest=installForest({...context,canvas,zones,ico,ensureTrees})
   author=installAuthor({...context,zones})
+  loot=installLootInspector({...context,zones})
   $("#tools").innerHTML=Object.entries(tools).map(([tool,[icon,label,k]])=>
     '<button data-toolbutton="'+tool+'" aria-label="'+label+'" title="'+label+' ('+k+')">'+ico(icon)+'</button>').join("")
   $("#category").innerHTML=[...categories,...[...new Set(index.map(t=>t.cat))].sort()].map(v=>option(v)).join("")
   library(true)
-  openDoc(data.project)
+  if(data.key)openDoc(data.project,data.key,data.recovery?"Recovered":"Saved",data.view)
+  else openDoc(data.project)
   $("#loading").hidden=true
   window.mapper={state:s,view}
-  const files=await api("list")
-  if(files[0]?.recovery)notice("Recovery available · File → Open project")
+  if(data.skipped)notice("An unreadable project file was skipped. The original is unchanged.",true)
+  else if(data.recovery)notice("Opened a recovery copy. Your manual save is still in File → Open project.")
+  else if(data.draftAvailable)notice("Recovery available · File → Open project")
 }
 start().catch(err=>{
   $("#loading").hidden=false

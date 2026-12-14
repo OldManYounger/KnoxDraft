@@ -91,6 +91,59 @@ test("all facade directions use the corresponding wall, door and frame flags",()
   }
 })
 
+test("door checks distinguish working singles, swing artwork and two-square stock entrances",()=>{
+  const catalog={...art,
+    fixtures_doors_frames_01:flags([6,"doorFrW"],[7,"doorFrN"],[24,"DoorWallW"],[25,"DoorWallW"],[26,"DoorWallN"],[27,"DoorWallN"]),
+    fixtures_doors_02:flags([4,"doorW"],[5,"doorN"],[17,"doorN"],[40,"doorW"],[41,"doorN"],[44,"doorW"],[45,"doorN"])
+  }
+  for(const [entry,x,y,dx,dy,d,f,g] of [["north",36,48,1,0,41,26,27],["west",32,51,0,1,40,25,24]]){
+    const w=makeWorld()
+    construct(w,designBuilding({entry}))
+    const issue=pattern=>checkRooms(w,catalog).some(i=>pattern.test(i.message))
+    const door=n=>"fixtures_doors_02_"+n,frame=n=>"fixtures_doors_frames_01_"+n
+    edit(w,()=>w.set("0_Doors",x,y,door(d+4)))
+    assert.ok(issue(/Double door in a single opening/))
+    edit(w,()=>w.set("0_Doors",x,y,door(d+6)))
+    assert.ok(issue(/Open artwork only/))
+    if(entry==="north"){
+      edit(w,()=>w.set("0_Doors",x,y,door(17)))
+      assert.ok(issue(/Short stall/))
+    }
+    edit(w,()=>{
+      for(const [a,b,n,m] of [[x,y,d,f],[x+dx,y+dy,d+4,g]]){
+        w.set("0_Walls",a,b,null)
+        w.set("0_Windows",a,b,null)
+        w.set("0_Doors",a,b,door(n))
+        w.set("0_Frames",a,b,frame(m))
+      }
+    })
+    assert.deepEqual(checkRooms(w,catalog),[])
+    edit(w,()=>w.set("0_Doors",x+dx,y+dy,door(d)))
+    assert.ok(issue(/both halves/))
+    w.history()
+    edit(w,()=>w.set("0_Walls",x,y,"walls_exterior_house_01_"+(entry==="north"?17:16)))
+    assert.ok(issue(/wall behind the double frame/))
+    w.history()
+    edit(w,()=>w.set("0_Frames",x,y,frame(g)))
+    assert.ok(issue(/both halves/))
+  }
+})
+
+test("two faulty doors in one room are both reported, with no duplicate on a shared wall",()=>{
+  const w=makeWorld(),catalog={...art,fixtures_doors_02:flags([44,"doorW"],[45,"doorN"])}
+  construct(w,designBuilding({split:true}))
+  const doors=Object.entries(w.doc.layers["0_Doors"])
+  assert.equal(doors.length,2)
+  edit(w,()=>{
+    for(const [point,id] of doors){
+      const [x,y]=point.split(",").map(Number)
+      w.set("0_Doors",x,y,id.endsWith("_5")?"fixtures_doors_02_45":"fixtures_doors_02_44")
+    }
+  })
+  const issues=checkRooms(w,catalog).filter(i=>i.message.includes("Double door"))
+  assert.deepEqual(issues.map(i=>i.pos.join(",")).sort(),doors.map(([k])=>k+",0").sort())
+})
+
 test("half-height and locked fixture layers cannot produce invalid openings",()=>{
   const w=makeWorld()
   edit(w,()=>w.set("0_Walls",42,42,"walls_exterior_house_01_36"))

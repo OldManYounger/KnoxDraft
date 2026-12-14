@@ -1,8 +1,10 @@
 # KnoxDraft
 
-KnoxDraft is a free, unofficial Windows map editor for Project Zomboid Build 42. The Indie Stone does not develop, sponsor or endorse this independent community project.
+KnoxDraft is a free, unofficial Windows map editor for Project Zomboid B42. The Indie Stone does not develop, sponsor or endorse this independent community project.
 
-Build towns from scratch or import a copy of the Kentucky map. Draw rooms, furnish buildings, paint forests, configure vehicle and zombie spawns, and export a playable map mod. The original game files stay untouched.
+Build tiles from scratch or import cells from the vanilla map. Draw rooms, furnish buildings, paint forests, configure vehicle and zombie spawns, and export a playable map mod. The original game files stay untouched.
+
+Disclaimer: This tool was largely developed using AI (specifically GPT Astra 6.3). It is recommended to inspect the project prior to installation.
 
 > Thanks to The Indie Stone for creating Project Zomboid ([https://projectzomboid.com/](https://projectzomboid.com/)), which made this possible. This is an unofficial fan production for non-commercial purposes made under the [Indie Stone Terms](https://projectzomboid.com/blog/support/terms-conditions/).
 
@@ -47,15 +49,23 @@ Using KnoxDraft does not automatically place your map under the MPL. If an expor
 
 ## Start editing
 
-Start with the furnished **Alder Rest** example or choose **File → New project**. Pick a tile on the left and paint in the center. Scroll to zoom and right-drag to pan. Press **Ctrl+S** to save and click the project name to reopen a saved version or recovery. **Playtest → Build for playtest → Launch game** creates a separate offline profile. Start a new Solo game and choose your map. **Export → Build mod** produces both the playable local ZIP and a private Workshop package. No Steam upload occurs.
+KnoxDraft reopens your last saved project and remembers your view. With no saved project it opens the furnished **Alder Rest** example. Choose **File → New project** to start a blank map. Pick a tile on the left and paint in the center. Scroll to zoom and right-drag to pan. Press **Ctrl+S** to save and click the project name to reopen a saved version or recovery. **Playtest → Build for playtest → Launch game** creates a separate offline profile. Start a new Solo game and choose your map. **Export → Build mod** produces both the playable local ZIP and a private Workshop package. No Steam upload occurs.
 
 For a dedicated Windows window, double-click **[Launch KnoxDraft Desktop.cmd](Launch%20KnoxDraft%20Desktop.cmd)**. Both launchers share local projects. Use **File → Import vanilla cells** to copy a section of the installed map into a new project. The original files stay read-only. **R**, **Shift+R** and **X** select supported tile variants. **U** selects the rectangle tool.
 
 [Editor guide](docs/editor.md) · [Forest brush](docs/forests.md) · [Vanilla copies and gameplay tools](docs/vanilla.md) · [Buildings](docs/buildings.md) · [Transforms](docs/transforms.md) · [Desktop](docs/desktop.md) · [Source exchange](docs/interchange.md) · [Zone properties](docs/zone-properties.md)
 
+### Search room types
+
+Type any part of a room ID in **Edit room**, the **M** room brush or either room field in **Buildings → Build**. Choose a match with the mouse or the arrow keys and **Enter**. The arrow button opens the full list.
+
+### Inspect container loot
+
+Press **Q** and click a highlighted container. The [loot inspector](docs/editor.md#inspect-container-loot) shows how the room, tile, furnishings and zones affect possible contents. Switch between stacked containers or fridge and freezer compartments, then search by item ID or pool name. The preview reads your local game files and leaves the map unchanged.
+
 ## Try the Alder Rest sample
 
-Open the editor to explore the furnished [Alder Rest scene](test-projects/alder-rest.json). To play it, use **Playtest → Build for playtest → Launch game** and start a new **Solo** save. Developers who have [staged the sample](#run-isolated-client-checks) can also launch its separate profile with **Play Alder Rest.cmd**.
+Choose **File → Open Alder Rest** to explore the furnished [Alder Rest scene](test-projects/alder-rest.json). To play it, use **Playtest → Build for playtest → Launch game** and start a new **Solo** save. Developers who have [staged the sample](#run-isolated-client-checks) can also launch its separate profile with **Play Alder Rest.cmd**.
 
 The map replaces the **entire** 256 × 256 cell (43, 32). This test cell contains a furnished cabin, paved walk, parking stall, a continuous section of Riverside Road and grass. Other terrain is intentionally sparse. The two ends of the road match the neighboring vanilla asphalt rows 132–139. The vanilla cell contained no buildings at inspection. Avoid other map mods using the same cell.
 

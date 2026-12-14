@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Tile definitions and thumbnails are indexed locally. No requests leave the workstation.
+import {doorTile} from "./doors.js"
 const aliases = {
   blends_natural_01_32:"Meadow grass", blends_natural_01_16:"Dark grass",
   blends_natural_01_48:"Dry grass", blends_natural_01_0:"Sand",
@@ -23,11 +24,15 @@ export const picks = [
   "blends_natural_01_0","blends_street_01_96","blends_grassoverlays_01_0"
 ]
 export const splitTile = id => [id.slice(0,id.lastIndexOf("_")),+id.slice(id.lastIndexOf("_")+1)]
-export const caption = (id,meta,i) => aliases[id]||meta?.props[i]?.CustomName||((meta?.label||"Unknown")+" "+i)
+export function caption(id,meta,i,door=doorTile(...splitTile(id))){
+  return door?.label||aliases[id]||meta?.props?.[i]?.CustomName||((meta?.label||"Unknown")+" "+i)
+}
 export function suggestLayer(id,catalog){
   const [name,i]=splitTile(id), meta=catalog[name], props=meta?.props[i]||{}
   if(/overlay|trafficlines/.test(name))return "FloorOverlay"
   if(/frames/.test(name))return "Frames"
+  if(doorTile(name,i))return "Doors"
+  if(name==="fixtures_doors_01"&&("windowN" in props||"windowW" in props))return "Windows"
   // Flower beds also carry solidfloor. Keep their underlying terrain intact.
   if(meta?.category==="Vegetation")return "Vegetation"
   if("solidfloor" in props||/^(blends|floors|street_curbs)/.test(name))return "Floor"
@@ -41,10 +46,11 @@ export function createIndex(catalog){
   for(const [name,m] of Object.entries(catalog)){
     for(const n of m.tiles){
       const id=name+"_"+n,p=m.props[n]||{}
-      const label=caption(id,m,n)
+      const door=doorTile(name,n)
+      const label=caption(id,m,n,door)
       const terms=[id,label,m.label,m.category,p.GroupName,p.Material,p.Facing,p.FloorMaterial,
-        ...Object.keys(p)].join(" ").toLowerCase()
-      all.push({id,n,label,terms,cat:m.category})
+        ...(door?[door.detail,door.badge,aliases[id],p.Material2]:[]),...Object.keys(p)].join(" ").toLowerCase()
+      all.push({id,n,label,terms,cat:m.category,door})
     }
   }
   return all
@@ -67,12 +73,16 @@ export class Textures {
       const meta=this.catalog[sheet]
       const props=meta?.props[index]||{}
       const leaf=sheet.startsWith("e_")&&sheet!=="e_virginiapine_1"&&"tree" in props&&meta.bounds[index+12]
-      this.frames.set(id,{sheet,index,meta,props,bounds:meta?.bounds[index],leaf:!!leaf})
+      const bounds=meta?.bounds[index]
+      // A broadleaf crown can overhang the trunk on all four sides.
+      const extent=bounds&&leaf?[Math.min(bounds[0],leaf[0]),Math.min(bounds[1],leaf[1]),
+        Math.max(bounds[2],leaf[2]),Math.max(bounds[3],leaf[3])]:bounds
+      this.frames.set(id,{sheet,index,meta,props,bounds,extent,leaf:!!leaf})
     }
     return this.frames.get(id)
   }
-  image(sheet,thumb=false){
-    const path=(thumb?"/thumb/":"/sheet/")+encodeURIComponent(sheet)
+  image(sheet,thumb=false,tree=false){
+    const path=(tree?"/tree/":thumb?"/thumb/":"/sheet/")+encodeURIComponent(sheet)
     this.visible.add(path)
     let entry=this.cache.get(path)
     if(!entry){
@@ -148,12 +158,7 @@ export class Textures {
     const ctx=canvas.getContext("2d")
     const img=this.image(f.sheet,true)
     if(!img)return
-    const [l,t,r,b]=f.bounds
-    let bounds=[l,t,r,b]
-    if(f.leaf){
-      const [x,y,a,c]=f.meta.bounds[f.index+12]
-      bounds=[Math.min(l,x),Math.min(t,y),Math.max(r,a),Math.max(b,c)]
-    }
+    const bounds=f.extent
     const w=bounds[2]-bounds[0],h=bounds[3]-bounds[1]
     const scale=Math.min((canvas.width-8)/w,(canvas.height-6)/h)
     const x=(canvas.width-w*scale)/2-bounds[0]*scale,y=(canvas.height-h*scale)/2-bounds[1]*scale

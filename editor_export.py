@@ -325,6 +325,8 @@ def _package(doc, folder, summary, foliage):
         summary["vanillaBiome"] = True
     if foliage:
         summary["foliageSquares"]=sum(65536-mask.histogram()[0] for mask in foliage.values())
+    if doc.get("proceduralTrees"):
+        summary["proceduralTrees"]=len(doc["proceduralTrees"])
     if any(row.get("vehicle") for row in doc.get("gameplay",())):
         from vehicle_zones import install as install_vehicles
         summary["vehicleDistributions"] = install_vehicles(doc,version)

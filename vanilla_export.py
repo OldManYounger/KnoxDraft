@@ -9,7 +9,7 @@ from struct import pack, pack_into, unpack_from
 from cell_reader import read_cell
 from room_plans import plans
 from editor_assets import catalog
-from editor_model import check, ensure
+from editor_model import TREE_MARKERS, check, ensure
 from mapper_paths import DATA as ROOT
 import vanilla
 
@@ -74,7 +74,7 @@ def _tile_bits(tile, art):
     mask = value = 0
     if "water" in p:
         mask, value = 9, 8
-    elif "tree" in p:
+    elif "tree" in p or tile in TREE_MARKERS:
         mask = 1
     elif "solid" in p or "solidtrans" in p:
         mask = value = 1
@@ -287,9 +287,13 @@ def _cell(doc, dest, cx, cy, changes, plan, art):
         edits = changes[pos]
         stack = _stack(cell.tiles.get(pos, []), z, edits)
         for tile in stack:
+            if tile in TREE_MARKERS and tile not in original_palette:
+                ensure(z==0 and f"{cx*256+i},{cy*256+j}" in doc.get("proceduralTrees",{}) and
+                       edits.get("Vegetation",(None,None))[1]==tile,
+                       f"A new {tile} must be a procedural tree on ground-level Vegetation.")
             if tile not in palette:
                 sheet, _, index = tile.rpartition("_")
-                ensure(index in art.get(sheet, {}).get("bounds", {}),
+                ensure(tile in TREE_MARKERS or index in art.get(sheet, {}).get("bounds", {}),
                        f"Unknown tile {tile} on floor {z}. Only original native IDs or catalog tiles are allowed.")
                 cell.palette.append(tile)
                 palette.add(tile)

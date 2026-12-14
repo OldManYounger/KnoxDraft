@@ -2,11 +2,49 @@
 """Translate editable room rectangles into native buildings and game-side updates."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from cell_reader import Room, _header, _Reader
-from editor_model import ensure
+from editor_model import ensure, text
+from editor_variants import CONFIG, _read
 import vanilla
+
+
+# Additional identifiers used in B42 map headers but absent from BuildingEd's
+# RoomNames.txt. Keep case variants intact. Avoid reopening thousands of cells
+# on every launch just to get these names.
+_EXTRA_ROOM_TYPES = """
+Bathroom Breakroom Carpenter Empty Office SurvivorCache2 arcade armysurplusguns
+basementaccess bookclassic carupholsteryworkshop coldstorage cultistbedroom
+decontamination derelict_controlroom derelict_steelfactorystorage electricroom
+groceryfreezer guestbedroom mainhall meeting office_ranger porch prepper
+prisonarmory prisonlibrary spiffoslocker tailorstorage tailorworkshop tunnel
+""".split()
+
+
+@lru_cache(maxsize=1)
+def room_types():
+    """Offer installed mapping-tool names, including rooms without loot tables."""
+    names = set(_EXTRA_ROOM_TYPES)
+    try:
+        entries = _read(CONFIG / "RoomNames.txt").get("room", [])
+    except (OSError, ValueError, IndexError):
+        entries = []
+    for entry in entries:
+        try:
+            names.add(text(entry.get("internal"), r"[A-Za-z0-9_ -]{1,80}", "room name"))
+        except ValueError:
+            continue
+    if not entries:
+        # Older tool installations can lack the room catalog.
+        for path in vanilla.SOURCE.glob("*.lotheader"):
+            try:
+                names.update(room.name for room in _header(_Reader(path)).rooms)
+            except (OSError, ValueError):
+                continue
+    names.update("livingroom bedroom bathroom kitchen garage storage office hall shed laundry".split())
+    return sorted(names, key=lambda name: (name.casefold(), name))
 
 
 @dataclass
@@ -61,18 +99,24 @@ def _outside(rect):
     return x < 0 or y < 0 or x+w > 256 or y+h > 256
 
 
-def protected_rooms(origin, size):
-    """Expose the same cross-cell building constraint the compiler enforces."""
-    sources = []
+def building_links(origin, size):
+    """Read native building membership and cross-cell protection together."""
+    sources, owners = [], {}
     for cx, cy in vanilla.coordinates(origin, size):
         path = vanilla.SOURCE/f"{cx}_{cy}.lotheader"
         if not path.is_file():
             continue
         native = _header(_Reader(path))
-        for group in native.buildings:
+        for index,group in enumerate(native.buildings):
+            ids = [f"v{cx}_{cy}_{i}" for i in group]
+            owners.update(dict.fromkeys(ids,f"{cx},{cy}/{index}"))
             if any(_outside(rect) for i in group for rect in native.rooms[i].rects):
-                sources.extend(f"v{cx}_{cy}_{i}" for i in group)
-    return sources
+                sources.extend(ids)
+    return sources,owners
+
+
+def protected_rooms(origin, size):
+    return building_links(origin,size)[0]
 
 
 def _contains(rects, x, y):

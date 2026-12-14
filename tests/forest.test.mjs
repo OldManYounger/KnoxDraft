@@ -3,6 +3,8 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import {newWorld,World,key} from "../frontend/model.js"
 import {createForestStroke} from "../frontend/forest.js"
+import {capturePlan,placePlan,checkPlan} from "../frontend/buildings.js"
+import {forestBiomes,proceduralMarker} from "../frontend/foliage.js"
 
 const base="blends_natural_01_32",pine="e_virginiapine_1_3",maple="e_redmaple_1_3"
 const bush="vegetation_foliage_01_2",flower="d_plants_1_26",grass="blends_grassoverlays_01_0"
@@ -37,6 +39,124 @@ function apply(world,brush,method,...args){
   world.commit()
   return brush.stats
 }
+
+const generated={generation:"procedural",biome:230,weights:{},jumbo:25}
+test("Procedural markers use independent size and location streams and the same hover and stamp",()=>{
+  const w=fresh(2)
+  const options={...generated,density:67,size:35,spacing:1,clustering:42,feather:10}
+  const engine=brush(w,options)
+  const prediction=engine.preview(255,60)
+  assert.ok(prediction.length>60)
+  assert.equal(w.doc.proceduralTrees,undefined)
+  const ids=new Set()
+  const positions=new Set()
+  for(const {id,x,y,layer,biome} of prediction){
+    assert.equal(layer,"Vegetation")
+    assert.equal(biome,230)
+    assert.ok(proceduralMarker(id))
+    ids.add(id)
+    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)assert.ok(!positions.has(key(x+i,y+j)))
+    positions.add(key(x,y))
+  }
+  assert.equal(ids.size,5)
+  for(const jumbo of [0,100]){
+    const other=brush(w,{...options,jumbo}).preview(255,60)
+    assert.deepEqual(other.map(t=>key(t.x,t.y)),[...positions])
+    assert.ok(other.every(t=>t.id.startsWith(jumbo?"jumbo":"vegetation")))
+  }
+  assert.equal(apply(w,engine,"stamp",255,60).changed,prediction.length)
+  for(const {id,x,y} of prediction){
+    assert.equal(w.tile("0_Vegetation",x,y),id)
+    assert.equal(w.doc.proceduralTrees[key(x,y)],230)
+  }
+  const snapshot=structuredClone(w.doc)
+  w.history()
+  assert.ok(!w.doc.proceduralTrees)
+  w.history(true)
+  assert.deepEqual(w.doc,snapshot)
+  const loaded=new World(structuredClone(snapshot))
+  loaded.begin("Cancel")
+  brush(loaded,{...generated,mode:"erase"}).fill([200,0,120,120])
+  assert.equal(loaded.doc.proceduralTrees,undefined)
+  loaded.cancel()
+  assert.deepEqual(loaded.doc,snapshot)
+})
+
+test("An identical native marker can be assigned a new biome with a single history step",()=>{
+  const w=fresh(),layer="0_Vegetation",tile="jumbo_tree_01_0"
+  w.raw(layer,1,1,tile)
+  const replace={...generated,mode:"replace",size:1,jumbo:100}
+  assert.equal(apply(w,brush(w,generated),"stamp",1,1).changed,24)
+  w.history()
+  for(const biome of Object.keys(forestBiomes).map(Number)){
+    assert.equal(apply(w,brush(w,{...replace,biome}),"stamp",1,1).changed,1)
+    assert.equal(w.tile(layer,1,1),tile)
+    assert.equal(w.treeBiome(layer,1,1),biome)
+    assert.equal(apply(w,brush(w,{...replace,biome}),"stamp",1,1).changed,0)
+  }
+  assert.throws(()=>brush(w,{...replace,biome:64}),/biome/)
+  w.history()
+  assert.equal(w.treeBiome(layer,1,1),243)
+  apply(w,brush(w,{mode:"replace",size:1,weights:{treeMix:100}}),"stamp",1,1)
+  assert.equal(w.doc.proceduralTrees,undefined)
+  w.history()
+  assert.equal(w.treeBiome(layer,1,1),243)
+  w.begin("Erase")
+  w.paint(layer,[1,1,1,1],null)
+  w.commit()
+  assert.equal(w.doc.proceduralTrees,undefined)
+  w.history()
+  assert.equal(w.treeBiome(layer,1,1),243)
+})
+
+test("Procedural placement skips incompatible terrain, structures, roads, starts and locked layers",()=>{
+  const w=fresh()
+  const floors=["blends_street_01_80","forest_soil_0","pond_4","shore_1","blends_natural_02_5",
+    ...[0,5,6,7,64,69,70,71].map(n=>"blends_natural_01_"+n)]
+  floors.forEach((floor,x)=>w.raw("0_Floor",x,0,floor))
+  w.raw("0_Furniture",13,0,"chair_0")
+  w.doc.rooms=[{x:14,y:0,w:1,h:1,z:0}]
+  w.doc.roads=[[15,0,1,1]]
+  w.doc.spawn=[16,0,0]
+  const settings={...generated,naturalOnly:false,mode:"replace"}
+  for(const field of ["locked","hidden"]){
+    assert.equal(apply(w,brush(w,settings,{[field]:new Set(["Vegetation"])}),"fill",[0,0,18,1]).changed,0)
+  }
+  assert.equal(apply(w,brush(w,settings),"fill",[0,0,18,1]).changed,1)
+  assert.deepEqual(w.doc.proceduralTrees,{"17,0":230})
+})
+
+test("Marker-only eraser keeps imported markers, fixed trees and ground detail on the same square",()=>{
+  const w=fresh(),layer="0_Vegetation"
+  w.raw(layer,0,0,"jumbo_tree_01_0")
+  w.raw(layer,1,0,pine)
+  apply(w,brush(w,generated),"fill",[0,0,4,1])
+  w.raw("0_FloorOverlay",2,0,grass)
+  w.raw("0_Stack01",2,0,"vegetation_trees_01_10")
+  const before=structuredClone(w.doc)
+  assert.equal(apply(w,brush(w,{...generated,mode:"erase"}),"fill",[0,0,4,1]).changed,2)
+  assert.deepEqual(w.doc.layers[layer],{"0,0":"jumbo_tree_01_0","1,0":pine})
+  assert.equal(w.tile("0_FloorOverlay",2,0),grass)
+  assert.equal(w.tile("0_Stack01",2,0),"vegetation_trees_01_10")
+  w.history()
+  assert.deepEqual(w.doc,before)
+})
+
+test("Portable prefabs retain the biome attached to each ground marker",()=>{
+  const w=fresh()
+  apply(w,brush(w,generated),"fill",[3,3,6,5])
+  const p=JSON.parse(JSON.stringify(capturePlan(w,[3,3,6,5],"Garden")))
+  assert.equal(Object.keys(p.proceduralTrees).length,30)
+  w.begin("Garden")
+  placePlan(w,p,20,30)
+  w.commit()
+  assert.equal(w.proceduralCount,60)
+  assert.equal(w.treeBiome("0_Vegetation",25,34),230)
+  w.history()
+  assert.equal(w.proceduralCount,30)
+  p.proceduralTrees["1,1"]=64
+  assert.throws(()=>checkPlan(p),/procedural tree/)
+})
 
 test("Grass only writes floor details, clips borders, and respects empty groups and exclusions",()=>{
   const w=fresh()

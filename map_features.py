@@ -132,6 +132,9 @@ def validate_features(doc,catalog,issue):
         for layer,points in doc["layers"].items():
             if not layer.startswith(f"{z}_") or coord not in points:
                 continue
+            if layer=="0_Vegetation" and coord in doc.get("proceduralTrees",{}):
+                issue("error","Secondary spawn is obstructed by a procedural tree.",[x,y,z])
+                continue
             sheet,idx=points[coord].rsplit("_",1)
             p=catalog.get(sheet,{}).get("props",{}).get(idx,{})
             if any(k in p for k in ("water","tree","solid","solidtrans")):
@@ -161,6 +164,7 @@ _PLANT = re.compile(
 def foliage_masks(doc,original=None):
     """Build local 256-square edit masks while the verified baseline is in memory."""
     masks={}
+    procedural=doc.get("proceduralTrees",{})
     before=original["layers"] if original else {}
     after=doc["layers"]
     for layer in before.keys()|after.keys():
@@ -169,7 +173,7 @@ def foliage_masks(doc,original=None):
         old,new=before.get(layer,{}),after.get(layer,{})
         for pos in old.keys()|new.keys():
             a,b=old.get(pos),new.get(pos)
-            if a==b or not (_PLANT.fullmatch(a or "") or _PLANT.fullmatch(b or "")):
+            if a==b or pos in procedural or not (_PLANT.fullmatch(a or "") or _PLANT.fullmatch(b or "")):
                 continue
             x,y=map(int,pos.split(","))
             cell=x//256,y//256
@@ -182,6 +186,15 @@ def foliage_masks(doc,original=None):
 def _biomes(doc,dest,entries,foliage):
     derived=False
     sx,sy=doc["origin"]
+    # Keep generation separate from the mask of fixed plants and clearings.
+    # An existing native marker can change biome without any lotpack edit.
+    procedural={}
+    for pos,red in doc.get("proceduralTrees",{}).items():
+        i,j=map(int,pos.split(","))
+        cell=i//256,j//256
+        if cell not in procedural:
+            procedural[cell]=Image.new("L",(256,256))
+        procedural[cell].putpixel((i%256,j%256),red)
     for x,y in coordinates(doc["origin"],doc["size"]):
         name=f"biomemap_{x}_{y}.png"
         base=SOURCE/"maps"/name
@@ -193,7 +206,8 @@ def _biomes(doc,dest,entries,foliage):
             if a<256 and b<256 and a+w>0 and b+h>0:
                 boxes.append((int(row["value"]), (max(a,0),max(b,0),min(a+w,256),min(b+h,256))))
         mask=foliage.get((x-sx,y-sy))
-        if not boxes and mask is None:
+        trees=procedural.get((x-sx,y-sy))
+        if not boxes and mask is None and trees is None:
             continue
         if base.is_file():
             derived=True
@@ -203,11 +217,14 @@ def _biomes(doc,dest,entries,foliage):
             image=Image.new("RGB",(256,256),(254,254,254))
         for n,box in boxes:
             image.paste((n,n,n),box)
-        if mask is not None:
+        if mask is not None or trees is not None:
             # WorldGen reads red. Stock value 64 leaves the native lot plants
             # in place. The green foraging channel and blue stay intact.
             red,green,blue=image.split()
-            red.paste(64,(0,0,256,256),mask)
+            if mask is not None:
+                red.paste(64,(0,0,256,256),mask)
+            if trees is not None:
+                red.paste(trees,mask=trees.point(lambda n:255 if n else 0))
             image=Image.merge("RGB",(red,green,blue))
         (dest/"maps").mkdir(exist_ok=True)
         image.save(dest/"maps"/name)
@@ -244,7 +261,7 @@ def write_features(doc,dest,objects,spawn,foliage=None):
     if len(streets):
         ET.indent(streets)
         ET.ElementTree(streets).write(dest/"streets.xml",encoding="utf-8")
-    derived = _biomes(doc,dest,biomes,foliage or {}) if biomes or foliage else False
+    derived = _biomes(doc,dest,biomes,foliage or {}) if biomes or foliage or doc.get("proceduralTrees") else False
     if len(spawns)>1 or len(spawns["unemployed"])>1:
         groups=[]
         for profession,locations in spawns.items():

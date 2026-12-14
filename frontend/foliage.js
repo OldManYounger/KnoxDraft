@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
+// WorldGen red values from the installed Build 42 BiomeMapConfig.
+export const forestBiomes={
+  96:"Deep forest (random)",153:"Pine (PH)",179:"Redbud mix (PR)",192:"Mixed farm forest",
+  204:"Farm forest",217:"River birch",230:"Mixed birch",243:"Organic forest",255:"Primary forest"
+}
+
+export const proceduralMarker=id=>/^(?:jumbo_tree_01_0|vegetation_trees_01_(?:8|9|10|11))$/.test(id)
+
 // B42 promotes ordinary tree sprites to stage 3 during initial erosion.
 // Always preview that stage rather than offering sizes the game discards.
 function trees(...species){

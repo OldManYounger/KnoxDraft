@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from editor_model import ROOT, Store, LAYERS, MAX_BYTES, starter, validate, check, ensure
 from editor_assets import catalog, sheet_path, thumbnail_path
-from room_plans import restore_room_sources
+from room_plans import restore_room_sources, room_types
 from mapper_paths import DATA
 
 
@@ -131,11 +131,12 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/":
                 html=(ROOT/"frontend/index.html").read_text(encoding="utf-8")
                 return self.reply(html.replace("__TOKEN__",app.key).encode(),"text/html; charset=utf-8")
-            if path in {"/app.js","/icons.js","/style.css","/render.js","/overview.js","/model.js","/assets.js","/mark.svg",
+            if path in {"/app.js","/icons.js","/style.css","/render.js","/overview.js","/model.js","/assets.js","/doors.js","/mark.svg",
                         "/transforms.js","/transforms.css","/buildings.js","/buildings.css","/rooms.js","/author.js","/author.css",
                         "/zones.js","/zone_tool.js","/zones.css","/zone_editor.js","/zone_changes.js",
                         "/vehicle_editor.js","/vehicles.css","/zone_editor.css","/zone_list.js",
-                        "/forest.js","/foliage.js","/forest_panel.js","/forest.css"}:
+                        "/forest.js","/foliage.js","/forest_panel.js","/forest.css","/tree_preview.js",
+                        "/loot.js","/loot_rules.js","/loot.css"}:
                 return self.reply((ROOT/"frontend"/path[1:]).read_bytes(),
                                   {".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"}[Path(path).suffix])
             if path=="/api/forest-brushes":
@@ -143,6 +144,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(brushes(app.store))
             if path=="/api/catalog":
                 return self.reply(app.catalog_bytes(),compressed=True)
+            if path.startswith("/tree/"):
+                from tree_art import sprite
+                return self.reply(sprite(unquote(path[6:])),"image/png",cache=True)
             if path.startswith(("/sheet/","/thumb/")):
                 name=unquote(path.split("/",2)[2])
                 resolve=sheet_path if path.startswith("/sheet/") else thumbnail_path
@@ -154,8 +158,12 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/atlas.png":
                 from atlas import overview
                 return self.reply(overview(),"image/png",cache=True)
+            if path=="/api/startup":
+                data=app.store.resume()
+                data["project"]=restore_room_sources(data["project"]) if "key" in data else starter()
+                return self.reply(dict(data,layers=LAYERS,roomTypes=room_types()))
             if path=="/api/starter":
-                return self.reply({"project":starter(),"layers":LAYERS})
+                return self.reply({"project":starter(),"layers":LAYERS,"roomTypes":room_types()})
             if path=="/api/list":
                 return self.reply(app.store.listing())
             if path=="/api/load":
@@ -189,6 +197,15 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/forest-brushes":
                 from forest_store import brushes
                 return self.reply(brushes(app.store,data))
+            if path=="/api/tree-preview":
+                from tree_biomes import preview
+                from tree_art import inventory
+                result=preview(data["origin"],data["size"])
+                result["art"]=inventory()
+                return self.reply(gzip.compress(encode(result),compresslevel=3),compressed=True)
+            if path=="/api/container-loot":
+                from loot_inspector import distributions
+                return self.reply(gzip.compress(encode(distributions(data)),compresslevel=3),compressed=True)
             if path == "/api/zone-options":
                 from map_features import zone_options
                 return self.reply(zone_options(data))
@@ -204,10 +221,11 @@ class Handler(BaseHTTPRequestHandler):
                     rows=zone_overlay(origin,size)
                     if data.get("details"):
                         from map_features import BIOMES
-                        from room_plans import protected_rooms
+                        from room_plans import building_links
                         from reference_zones import schema
+                        protected,owners=building_links(origin,size)
                         return self.reply(dict(rows=rows,biomes=BIOMES,zoneSchema=schema(),
-                                               protectedRooms=protected_rooms(origin,size)))
+                                               protectedRooms=protected,roomOwners=owners))
                     return self.reply(rows)
                 doc=vanilla.import_cells(origin,size)
                 raw=encode(doc)
@@ -229,6 +247,8 @@ class Handler(BaseHTTPRequestHandler):
                         changes.append([[x+cx*256,y+cy*256,z],details])
                 return self.reply(dict(squares=squares,changes=changes,heat=data["heat"]!=before["heat"],
                                        rooms=data["rooms"]!=before["rooms"]))
+            if path=="/api/last-view":
+                return self.reply(app.store.remember(key,data))
             if path=="/api/save":
                 return self.reply(app.store.save(key,data,"recovery" in params))
             if path=="/api/validate":

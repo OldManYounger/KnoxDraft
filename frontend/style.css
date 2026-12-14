@@ -52,6 +52,7 @@ nav button{color:#cad3da;padding:6px 9px}
 #options input[type=range]{width:100px;height:4px}
 #options input[type=number]{width:54px;height:27px;font-variant-numeric:tabular-nums}
 #options select{height:29px;width:auto}
+
 main{display:flex;min-height:0;overflow:hidden;position:relative}
 aside{background:var(--panel);flex:none;display:flex;flex-direction:column;position:relative;min-height:0;z-index:2}
 .left{width:var(--left);border-right:1px solid #343b43}
@@ -80,6 +81,13 @@ small{font-size:11px;color:var(--muted);font-weight:400}
 .tile:hover:not(:disabled){border-color:#68747d;background:#2c353f}
 .tile.chosen,.tile.chosen:hover:not(:disabled){background:#243d3b;box-shadow:inset 0 0 0 1px var(--mint);border-color:var(--mint)}
 .tile.chosen span{color:#9ef7df}
+.tile.door{height:110px;padding:3px 1px 6px}
+.tile.door canvas{height:54px}
+.tile.door span{display:flex;align-items:center;justify-content:center;white-space:normal;line-height:13px;height:26px;text-wrap:balance}
+.tile.door small{font-size:10px;line-height:13px;color:var(--mint)}
+.tile.art-only small{color:#f4bf80}
+.door-hint{color:var(--sub);overflow-wrap:anywhere;margin:4px 0}
+#activeTile.door .grow small{white-space:normal}
 .tile>svg{position:absolute;right:4px;top:4px;width:12px;height:12px;fill:#ffc96e;color:#ffc96e}
 #more{width:100%;margin-top:9px;font-size:12px}
 #activeTile{border-top:1px solid var(--line);padding:11px 12px;display:flex;align-items:center;gap:9px;background:#1b2127}

@@ -5,7 +5,7 @@ For the Windows app, use the [desktop launcher](desktop.md). Both launchers shar
 ## First session
 
 1. Double-click [Launch KnoxDraft.cmd](../Launch%20KnoxDraft.cmd) in the project directory. Follow [first-launch setup](../README.md#first-launch) to choose your folders. The browser command window prints a loopback address, normally `http://127.0.0.1:5173`. Keep it open. If the browser does not open, paste the printed address into Chrome or Edge.
-2. The editor opens an editable copy of Alder Rest. To try it, pick **Blue carpet** in Quick picks, drag over the oak floor, then try **Ctrl+Z** and **Ctrl+Y**. Press **Home** to center the spawn marker. Turn off the cutaway house icon to see the front walls.
+2. If you have no saved projects, the editor opens an editable copy of Alder Rest. You can always return to it with **File → Open Alder Rest**. To try it, pick **Blue carpet** in Quick picks, drag over the oak floor, then try **Ctrl+Z** and **Ctrl+Y**. Press **Home** to center the spawn marker. Turn off the cutaway house icon to see the front walls.
 3. Choose **File → New project** for a blank world. Specify a name, mod ID, starting cell coordinates, size and default terrain. Each cell is 256 × 256 tiles. The default origin of (43, 32) is the sample's location. Exporting replaces every cell covered by the project. Check other maps at that location yourself before using the mod in a shared setup.
 4. Save with **Ctrl+S**. Click the project name or **File → Open project** to see saved maps and recovery snapshots. **File → Project settings** can change the origin, name and ID. **File → Save a copy** creates a separate project.
 5. Save and close the editor tab when finished. Press **Ctrl+C** in the launcher window to stop its server. Files remain on disk.
@@ -31,15 +31,33 @@ For the Windows app, use the [desktop launcher](desktop.md). Both launchers shar
 | T | Drag to create a straight asphalt road and matching navigation rectangle on floor 0. Choose width in the toolbar. |
 | M | Mark a room interior by dragging its rectangular footprint. Choose its identity in the toolbar. Paint the structure and furnishings separately. |
 | P | Move the player spawn to a walkable tile on the active floor. |
+| Q | Highlight containers on the current floor and [inspect their loot rules](#inspect-container-loot). |
 | ? | Display controls in the editor. |
 
 Pick a tile before overriding its suggested layer. The eye and lock controls prevent painting hidden or locked layers. Resize either panel by dragging its inner edge. On a narrow window use the toolbar's panel buttons. The top-down view simplifies doors and walls. Isometric art, cutaways and the low-zoom overview are editing aids. Check movement and actual appearance in game.
 
 Press **Z** and click a room to edit or remove it directly. **Edit → Map objects** also provides a searchable list of rooms, roads and parking zones. In [vanilla copies](vanilla.md#change-rooms-and-buildings), use the **Building** selector on an added room to join it to an existing structure. Changing boundaries leaves painted tiles in place. Erasing asphalt retains the road zone. Roads can span cells. Keep new rooms and buildings inside one cell.
 
+## Inspect container loot
+
+1. Press **Q** or choose **Map → Inspect container loot**. Zoom in until mint outlines appear, then click the base square of a container on the current floor. You can also sample a container with **I** or **Alt + click** and choose **Inspect loot** in the tile panel.
+2. Check the sprite, room, floor, world coordinates and overlapping zones. Use **Container on this square** to switch layers or inspect a freezer separately. Hiding a layer removes its containers from the picker. The rules still consider hidden furnishings.
+3. Open a loot pool or search by part of an item ID or pool name. Each card shows its source, any matching condition and the available roll settings. **Excluded rules** explains which conditions failed or which defaults a match overrode. For example, in a kitchen, some bookshelf sprites select `KitchenBook` instead of ordinary kitchen supplies.
+4. Close the inspector and keep clicking to compare squares. **Room overview** opens the existing room-wide preview. Press **B** to return to painting.
+
+KnoxDraft reads the installed stock Lua declarations locally as data. It checks the room’s exact container rule, then `other`, plus any shared `all` rule. If none applies, it checks the global defaults. An explicit empty rule stays empty. When a room fallback competes with a global rule for that container, **Compare** shows the global rule separately. For instance, the installed Lua preview can choose `kitchen.other` while a separate `all.fridge` rule exists.
+
+A match can come from another sprite on the square, a furnishing in the room, a ground-level zone or another room in the same building. Native building links come from map headers. Where the compiler will decide building membership later, the inspector labels its estimate. Multiple matching overrides are shown together so you can examine each one.
+
+Treat this as a preview. Repeated numbers represent separate entries in the source tables. Selection weights, limits and item roll values do not give final drop probabilities. The game resolves actual contents using runtime state, sandbox settings and any active mods. The inspector does not run Lua, simulate a save or write loot into your export.
+
 ## Saving and recovery
 
-Manual and idle saves live under `projects/` as separate versioned `.zmap` files. After a short pause, **Recovery saved** means the current edits have an independent snapshot. The last manual save remains available. A newer recovery appears as a second row in the project list. Open that row and save to adopt it. Avoid simultaneous editing of the same project in multiple tabs. Undo history lasts for the current session.
+Both launchers reopen the last saved project you used in the chosen working folder. On first use after an update, KnoxDraft picks the newest available save. Changing the camera remembers your position, floor, zoom and view mode in `projects/last-view.json`. This file stays local. Looking around does not change the map's save time.
+
+Manual saves and automatic recovery snapshots are separate `.zmap` files. If the last saved project has a newer snapshot, it opens as **Recovered**. Press **Ctrl+S** to adopt those changes or use **File → Open project** to select the manual version. A draft you have never saved manually is available there under **Recovery** and stays out of the startup selection.
+
+If a save is missing or unreadable, KnoxDraft tries the next usable version or project. With no usable saved projects it opens Alder Rest. Avoid simultaneous edits to the same project in multiple tabs. Undo history lasts for the current session.
 
 **File → Download .zmap** makes a portable backup. **File → Import project or map** accepts native projects and supported editable sources. For external mapping tools, use **Export editable ZIP** and read the [interchange guide](interchange.md). Keep original sources for unsupported features. Favorites and recent tiles are stored in the browser for that local address.
 
@@ -63,7 +81,8 @@ Use a development Python environment in the project directory and complete [setu
 $py = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $env:ZM_TEST_WORLDED = '1'
 & $py -B -m unittest discover -s tests -v
-node --test tests/model.test.mjs
+node --test tests/model.test.mjs tests/loot_rules.test.mjs
+& $py -B tests/loot_ui.py
 & $py -B tests/editor_ui.py
 & $py -B tests/editor_game.py
 ```

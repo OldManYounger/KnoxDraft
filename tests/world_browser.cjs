@@ -48,7 +48,11 @@ async function test(){
     return {folder,report,summary:checks.summary}
   }
   try{
-    await page.goto(url);await ready();await shot("editor")
+    await page.goto(url);await page.waitForFunction(()=>window.mapper)
+    // A previous run may already have left a vanilla copy in this folder.
+    await click('[data-menu="File"]');await click('#menu [data-action="starter"]')
+    await loc("#dialog").waitFor({state:"hidden"})
+    await shot("editor")
     await act("atlas")
     await loc("#atlas").waitFor()
     await page.waitForResponse(r=>r.url().endsWith("atlas.png"),{timeout:2500}).catch(()=>{})
@@ -61,9 +65,8 @@ async function test(){
     const id=await page.evaluate(()=>mapper.state.world.doc.id)
     await act("save");await waitSaved()
     await page.reload();await ready()
-    await act("projects")
-    await loc("button[data-load]").filter({hasText:id.slice(-8)}).first().click()
-    await page.waitForFunction(id=>mapper.state.world.doc.id===id,id)
+    assert.equal(await page.evaluate(()=>mapper.state.world.doc.id),id)
+    assert.equal(await loc("#saved").textContent(),"Saved")
     let downloads=0
     page.on("download",()=>downloads++)
     for(const action of ["backup","editable"]){

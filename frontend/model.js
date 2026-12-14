@@ -31,6 +31,7 @@ export class World {
     this.tileListeners=new Set()
     this.revision=0
     this.counts={}
+    this.proceduralCount=Object.keys(doc.proceduralTrees??{}).length
     this.minZ=doc.vanilla?-32:-2
     this.maxZ=doc.vanilla?31:7
     const extra=new Set(Object.keys(doc.layers).map(k=>k.split("_")[1]).filter(l=>l.startsWith("Stack")))
@@ -96,16 +97,34 @@ export class World {
     if(!this.tx.fields.has(field))this.tx.fields.set(field,this.doc[field])
     this.doc[field]=value
   }
-  raw(layer,x,y,id) {
+  // Biome choices belong to individual ground-level markers. Keep them in
+  // the tile delta so a small stroke never snapshots an entire forest.
+  treeBiome(layer,x,y){
+    return layer==="0_Vegetation"?this.doc.proceduralTrees?.[key(x,y)]:undefined
+  }
+  raw(layer,x,y,id,biome) {
     const dict=this.doc.layers[layer]??={}, p=key(x,y), prev=dict[p]
+    if(layer==="0_Vegetation"){
+      const before=this.doc.proceduralTrees?.[p]
+      if(biome!=null){
+        if(before==null)this.proceduralCount++
+        this.doc.proceduralTrees??={}
+        this.doc.proceduralTrees[p]=biome
+      }else if(before!=null){
+        delete this.doc.proceduralTrees[p]
+        this.proceduralCount--
+        if(!this.proceduralCount)delete this.doc.proceduralTrees
+      }
+    }
     if(id)dict[p]=id
     else delete dict[p]
     this.counts[layer]=(this.counts[layer]||0)+Number(!!id)-Number(!!prev)
     this.index(layer,x,y,id)
     this.tileChanged(x,y)
   }
-  set(layer,x,y,id) {
+  set(layer,x,y,id,biome) {
     if(!this.inside(x,y))return
+    if(biome!=null&&layer!=="0_Vegetation")throw Error("Procedural trees belong on Vegetation on floor 0.")
     if(layer==="0_Floor"&&id&&this.doc.voids?.[key(x,y)]){
       if(!this.tx.fields.has("voids"))this.assign("voids",{...this.doc.voids})
       delete this.doc.voids[key(x,y)]
@@ -114,10 +133,11 @@ export class World {
     }
     if(layer==="0_Floor"&&id===this.doc.ground)id=null
     const prev=this.doc.layers[layer]?.[key(x,y)]??null
-    if(prev===id)return
+    const oldBiome=this.treeBiome(layer,x,y)
+    if(prev===id&&oldBiome===biome)return
     const k=layer+":"+key(x,y)
-    if(!this.tx.tiles.has(k))this.tx.tiles.set(k,[layer,x,y,prev])
-    this.raw(layer,x,y,id)
+    if(!this.tx.tiles.has(k))this.tx.tiles.set(k,[layer,x,y,prev,oldBiome])
+    this.raw(layer,x,y,id,biome)
   }
   commit() {
     const tx=this.tx
@@ -134,9 +154,10 @@ export class World {
   }
   swap(tx) {
     for(const a of tx.tiles.values()){
-      const [l,x,y,old]=a
+      const [l,x,y,old,biome]=a
       a[3]=this.doc.layers[l]?.[key(x,y)]??null
-      this.raw(l,x,y,old)
+      a[4]=this.treeBiome(l,x,y)
+      this.raw(l,x,y,old,biome)
     }
     for(const [field,value] of tx.fields){
       tx.fields.set(field,this.doc[field])
@@ -157,15 +178,16 @@ export class World {
     const a=clamp(x,0,this.width),b=clamp(y,0,this.height)
     return [a,b,clamp(x+w,a,this.width)-a,clamp(y+h,b,this.height)-b]
   }
-  paint(layer,area,id){
+  paint(layer,area,id,biome){
     const box=this.clipped(area)
     if(box[2]*box[3]>131072)throw Error("Work in smaller sections of up to 131,072 squares.")
-    for(const [x,y] of points(box))this.set(layer,x,y,id)
+    for(const [x,y] of points(box))this.set(layer,x,y,id,biome)
   }
-  fill(layer,x,y,id,limit) {
+  fill(layer,x,y,id,limit,biome) {
     if(!this.inside(x,y))return
     const target=this.tile(layer,x,y)
-    if(target===id)return
+    const originalBiome=this.treeBiome(layer,x,y)
+    if(target===id&&originalBiome===biome)return
     const todo=[x+1024*y],visited=new Set()
     while(todo.length){
       const n=todo.pop()
@@ -173,8 +195,9 @@ export class World {
       visited.add(n)
       const a=n%1024,b=n>>10
       if(!this.inside(a,b)||limit&&!inRect(a,b,limit)||this.tile(layer,a,b)!==target)continue
+      if(this.treeBiome(layer,a,b)!==originalBiome)continue
       if(this.tx.tiles.size>=131072)throw Error("Fill is too large. Select a smaller area first.")
-      this.set(layer,a,b,id)
+      this.set(layer,a,b,id,biome)
       if(a>0)todo.push(n-1)
       if(a+1<this.width)todo.push(n+1)
       if(b>0)todo.push(n-1024)

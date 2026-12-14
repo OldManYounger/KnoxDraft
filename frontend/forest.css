@@ -16,6 +16,11 @@
 .forest-scroll p{font-size:11px;color:var(--sub);margin:6px 0 9px;line-height:1.45}
 .forest-tabs{gap:2px;border-radius:7px;padding:3px;background:#0e1419}
 .forest-tabs button{padding:4px 3px;flex:1;gap:4px}
+.forest-generation{margin:9px 0;font-weight:600}
+#forest-generation-controls{border-left:2px solid #3b6c61;padding-left:8px}
+#forest-biome{height:29px}
+#forest-naturalOnly:disabled{cursor:default}
+.forest-advanced label:has(#forest-naturalOnly:disabled){cursor:default;color:var(--sub)}
 #forest-panel[data-mode=erase] [data-plant-mode=erase],#forest-panel[data-mode=erase] #forest-apply{
   color:#ffbabe;border-color:#a85d63;background:#492f34
 }

@@ -254,13 +254,16 @@ export function installAuthor(ctx){
     zoneList(ctx,index.biomes)
   }
   actions.loot=async()=>{
+    const selected=dialog.open&&$("#container-loot")?.dataset.room
     if(!await ready())return
     const rooms=Object.keys(index.loot).sort()
     const active=s.world.doc.rooms.find(r=>r.z===s.floor&&view.x>=r.x&&view.x<r.x+r.w&&view.y>=r.y&&view.y<r.y+r.h)
     modal("Loot preview",'<p>Candidate lists from the local game. Actual contents depend on container type, tile restrictions, rolls and sandbox settings.</p>'+
-      '<label>Room definition<select id="loot-room">'+opts(rooms)+'</select></label><div class="list" id="lot-preview"></div>',btn("close","Done",null,"button"))
+      '<label>Room definition<select id="loot-room">'+opts(rooms)+'</select></label><div class="list" id="lot-preview"></div>',
+      btn("inspectLoot","Inspect on map","PackageOpen","button")+btn("close","Done",null,"button"))
     const input=$("#loot-room")
-    if(active&&rooms.includes(active.name))input.value=active.name
+    if(selected&&rooms.includes(selected))input.value=selected
+    else if(active&&rooms.includes(active.name))input.value=active.name
     else if(rooms.includes("livingroom"))input.value="livingroom"
     input.onchange=()=>$("#lot-preview").innerHTML=Object.entries(index.loot[input.value]||{}).map(([name,values])=>
       '<h3>'+esc(name)+'</h3><p>'+values.map(esc).join(" · ")+'</p>').join("")

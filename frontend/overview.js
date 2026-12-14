@@ -15,8 +15,7 @@ export function color(id,layer){
 
 // Convert the small palette once, in the same byte order as ImageData.
 const palette=new Map()
-function pixel(id,layer){
-  const css=color(id,layer)
+function pixel(id,layer,css=color(id,layer)){
   if(!palette.has(css)){
     const rgb=parseInt(css.slice(1),16)
     const bytes=new Uint8Array([rgb>>16,rgb>>8,rgb,255])
@@ -36,15 +35,18 @@ export class Overview {
     this.pending=new Set()
     this.invalidate=(x,y)=>this.pending.add(x+y*this.world.width)
   }
-  update(world,first,last,hidden){
+  update(world,first,last,hidden,trees){
+    const zones=trees?.gameplay
     const mask=world.layers.filter(l=>hidden.has(l)).join(",")
-    if(this.world!==world||first!==this.first||last!==this.last||mask!==this.mask||
+    if(this.world!==world||this.trees!==trees||this.zones!==zones||
+       first!==this.first||last!==this.last||mask!==this.mask||
        this.ground!==world.doc.ground){
       if(this.world!==world){
         this.world?.tileListeners.delete(this.invalidate)
         this.world=world
         world.tileListeners.add(this.invalidate)
       }
+      this.trees=trees;this.zones=zones
       this.first=first;this.last=last;this.mask=mask
       this.ground=world.doc.ground
       this.voids=world.doc.voids
@@ -63,7 +65,7 @@ export class Overview {
     }
     return this.canvas
   }
-  top(stack){
+  top(stack,x,y){
     // Same paint order as the overview's ascending floor and layer passes.
     // Dictionary insertion order can differ after an erase followed by undo.
     let rank=0,top
@@ -73,6 +75,10 @@ export class Overview {
     }
     if(!top)return 0
     const id=stack[top.name]
+    if(this.trees&&(top.kind==="Vegetation"||top.kind.startsWith("Stack"))){
+      const tree=this.trees.resolve(id,x,y)
+      if(tree)return pixel(id,top.kind,tree.color)
+    }
     let value=top.colors.get(id)
     if(value===undefined){
       value=pixel(id,top.kind)
@@ -100,7 +106,7 @@ export class Overview {
     this.pixels.fill(this.background)
     for(const pos in this.voids)this.pixels[offset(pos,width)]=0
     for(const bucket of buckets.values())for(const {x,y,stack} of bucket.values()){
-      const value=this.top(stack)
+      const value=this.top(stack,x,y)
       if(value)this.pixels[x+y*width]=value
     }
     this.ctx.putImageData(this.image,0,0)
@@ -111,7 +117,7 @@ export class Overview {
     const sparse=this.pending.size<=8
     for(const n of this.pending){
       const x=n%width,y=Math.floor(n/width)
-      const value=this.top(this.world.stackAt(x,y))||(this.voids?.[x+","+y]?0:this.background)
+      const value=this.top(this.world.stackAt(x,y),x,y)||(this.voids?.[x+","+y]?0:this.background)
       if(value===this.pixels[n])continue
       this.pixels[n]=value
       if(sparse)this.ctx.putImageData(this.image,0,0,x,y,1,1)

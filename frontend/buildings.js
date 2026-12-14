@@ -2,7 +2,10 @@
 // A plan contains project-independent tile offsets, room rectangles and
 // explicit ground-level openings. East and south walls use one extra strip.
 import {LAYERS,clamp,key,points} from "./model.js"
-import {appendRooms,legacyRoom,portableRoom} from "./rooms.js"
+import {splitTile} from "./assets.js"
+import {doorTile} from "./doors.js"
+import {appendRooms,legacyRoom,portableRoom,roomField,wireRoomField} from "./rooms.js"
+import {forestBiomes,proceduralMarker} from "./foliage.js"
 
 const storageKey="KnoxDraft.prefabs.v1"
 const maxPlanTiles=100000
@@ -119,6 +122,13 @@ export function checkPlan(p){
         &&!/^[ .]|[ .]$|^(con|nul|prn|aux|com[0-9¹²³]|lpt[0-9¹²³]) *(?:\..*)?$/i.test(sheet),"Invalid prefab tile.")
     }
   }
+  if(p.proceduralTrees!==undefined){
+    need(object(p.proceduralTrees),"Invalid procedural tree data.")
+    for(const [pos,biome] of Object.entries(p.proceduralTrees)){
+      need(coord(pos)&&proceduralMarker(p.layers["0_Vegetation"]?.[pos])&&
+        Number.isInteger(biome)&&Object.hasOwn(forestBiomes,biome),"Invalid procedural tree marker.")
+    }
+  }
   for(const [k,v] of Object.entries(p.voids))need(coord(k)&&v===1&&!p.layers["0_Floor"]?.[k],"Invalid ground opening.")
   for(const r of p.rooms){
     need(object(r)&&Object.keys(r).every(k=>["x","y","w","h","z","name","source","group"].includes(k))&&validName(r.name)&&integer(r.z,-32,31)
@@ -144,6 +154,8 @@ export function capturePlan(world,selection,name){
     for(const [k,tile] of Object.entries(obj.stack)){
       if((obj.x>=x+w||obj.y>=y+h)&&!border.has(layer(k)))continue
       put(p,level(k),layer(k),obj.x-x,obj.y-y,tile)
+      const biome=world.treeBiome(k,obj.x,obj.y)
+      if(biome!=null)(p.proceduralTrees??={})[key(obj.x-x,obj.y-y)]=biome
     }
   }
   for(const [a,b] of points(selection)){
@@ -226,7 +238,7 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false}={})
   for(const [k,grid] of Object.entries(p.layers)){
     for(const [pos,tile] of Object.entries(grid)){
       const [a,b]=position(pos)
-      world.set(k,x+a,y+b,tile)
+      world.set(k,x+a,y+b,tile,k==="0_Vegetation"?p.proceduralTrees?.[pos]:undefined)
     }
   }
   if(Object.keys(p.voids).length||replace&&levels.has(0)&&d.voids){
@@ -256,10 +268,10 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false}={})
   }
 }
 
-// Report a first actionable square per defect and room. Scanning only real
-// room footprints avoids iterating the empty cells of a large project.
+// Show each defective doorway once, even on shared walls. For other defects
+// report the first affected square per room to keep large maps manageable.
 export function checkRooms(world,catalog){
-  const issues=[],rooms=world.doc.rooms,occupied=new Set()
+  const issues=[],rooms=world.doc.rooms,occupied=new Set(),doorIssues=new Set()
   let remaining=500000
   const cache=new Map()
   function props(tile){
@@ -292,12 +304,36 @@ export function checkRooms(world,catalog){
       })
     }
     function edge(a,b,side){
-      const wall=props(tile("Walls",a,b))
-      if("DoorWall"+side in wall){
-        if(!("door"+side in props(tile("Doors",a,b))))report("Door opening needs a matching door.",a,b)
-        else if(obstructed(a,b)||obstructed(a-Number(side==="W"),b-Number(side==="N")))report("Clear the approach to the door.",a,b)
-        else access=true
-        if(!("doorFr"+side in props(tile("Frames",a,b))))report("Door opening needs a matching frame.",a,b)
+      const wall=props(tile("Walls",a,b)),frameId=tile("Frames",a,b),frame=props(frameId)
+      // Stock double surrounds include the wall opening on the frame itself.
+      if("DoorWall"+side in wall||"DoorWall"+side in frame){
+        const id=tile("Doors",a,b),leaf=id&&doorTile(...splitTile(id))
+        const pair=frameId?.startsWith("fixtures_doors_frames_01_")&&doorTile(...splitTile(frameId))
+        const hasFrame="doorFr"+side in frame
+        const blocked=obstructed(a,b)||obstructed(a-Number(side==="W"),b-Number(side==="N"))
+        function doorIssue(message){
+          const location=[a,b,z,side].join(",")
+          if(doorIssues.has(location)||issues.length>=250)return
+          doorIssues.add(location)
+          issues.push({message,name:r.name,pos:[a,b,z]})
+        }
+        if(leaf?.open)doorIssue(leaf.hint)
+        else if(!("door"+side in props(id)))doorIssue("Door opening needs a matching door.")
+        else if(leaf?.part&&!pair?.part)doorIssue("Double door in a single opening. Choose a single door or build a two-square entrance.")
+        else if(pair?.part){
+          const step=pair.part===1?1:-1
+          const x2=a+(side==="N"?step:0),y2=b+(side==="W"?step:0)
+          if(pair.side!==side||pair.part!==leaf?.part||
+             tile("Frames",x2,y2)!=="fixtures_doors_frames_01_"+pair.mate||
+             tile("Doors",x2,y2)!=="fixtures_doors_02_"+leaf.mate)
+            doorIssue("Match both halves of the double door and frames in order.")
+          else if("DoorWall"+side in wall||"Wall"+side in wall||"Window"+side in wall||"WallNW" in wall)
+            doorIssue("Remove the wall behind the double frame. It already includes the opening.")
+          else if(!blocked)access=true
+        }else if(leaf?.kind==="Short"&&hasFrame)doorIssue("Short stall door in a full-height frame.")
+        else if(!blocked)access=true
+        if(!hasFrame&&!pair?.part)doorIssue("Door opening needs a matching frame.")
+        if(blocked)doorIssue("Clear the approach to the door.")
       }else if("Window"+side in wall){
         if(!("window"+side in props(tile("Windows",a,b))))report("Window opening needs matching glass.",a,b)
       }else if(!("WallNW" in wall||"Wall"+side in wall))report("Perimeter wall is incomplete.",a,b)
@@ -460,19 +496,21 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
 
   actions.buildings=()=>{
     const width=s.selection?.[2]??8,height=s.selection?.[3]??7
-    const rooms=["livingroom","kitchen","bedroom","garage","storage","office","bathroom","hall","laundry","shed"].map(r=>[r,r])
+    let room="livingroom",upper="bedroom"
     const fields='<section id="b-setup"><div class="row">'+number("width","Interior width",width,3,48)+number("height","Depth",height,3,48)+'</div>'+
       '<div class="row">'+number("stories","Storeys",1,1,7)+number("basements","Basements",0,0,2)+'</div>'+
       '<div class="row">'+select("walls","Exterior",[[16,"Amber brick"],[0,"Gray brick"],[32,"White siding"],[48,"Brown siding"]],16)+select("floor","Flooring",[["oak","Oak"],["carpet","Carpet"],["slab","Concrete"]],"oak")+'</div>'+
       '<div class="row">'+select("roof","Roof",[["slate","Flat green"],["brick","Flat brown"],["none","Open"]],"slate")+
       select("entry","Entrance",[["south","South"],["north","North"],["west","West"],["east","East"]],"south")+'</div>'+
-      '<div class="row">'+select("room","Ground room",rooms,"livingroom")+select("upper","Upper room",rooms,"bedroom")+'</div>'+
+      '<div class="row">'+roomField("b-room","Ground room")+roomField("b-upper","Upper room")+'</div>'+
       '<div class="b-flags">'+check("split","Divide rooms")+check("windows","Windows",true)+'</div></section>'
     page("buildings",'<p>'+(s.selection?"Using the selection as the room interior.":"Centered in view. Select an interior on the map to use its dimensions.")+
       ' Allow one extra tile on the east and south sides.</p><div class="b-grid">'+fields+display+'</div>'+placement,controls)
     const update=wire(()=>designBuilding({width:+read("width"),height:+read("height"),stories:+read("stories"),basements:+read("basements"),
       walls:+read("walls"),floor:read("floor"),roof:read("roof"),entry:read("entry"),windows:get("windows").checked,
-      room:read("room"),upper:read("upper"),split:get("split").checked}))
+      room,upper,split:get("split").checked}))
+    wireRoomField("b-room",s.roomTypes,room,name=>{room=name;update()})
+    wireRoomField("b-upper",s.roomTypes,upper,name=>{upper=name;update()})
     get("setup").oninput=update
   }
 

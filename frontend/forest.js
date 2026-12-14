@@ -3,6 +3,13 @@
 // the caller's transaction, even when a native stack holds several plants.
 import {clamp,line as segment} from "./model.js"
 import {referenceContains} from "./zones.js"
+import {forestBiomes} from "./foliage.js"
+
+// Use the stock ground shared by all of the forest placement tables.
+// Some biomes also support special dirt overlays, others explicitly skip them.
+const forestGround=/^blends_natural_01_(?!(?:0|5|6|7|64|69|70|71)$)\d+$/
+const regular=["vegetation_trees_01_8","vegetation_trees_01_9","vegetation_trees_01_10","vegetation_trees_01_11"]
+const generated={id:"treeProcedural",tree:true,layer:"Vegetation",tiles:regular,weight:1}
 
 const natural=/^blends_natural_\d+_\d+$/
 const marker=/^(?:jumbo_tree_\d+|vegetation_trees_\d+|e_[a-z]+JUMBO(?:XL|XXL)?_\d+)_\d+$/i
@@ -12,7 +19,7 @@ const percent=n=>clamp(Number(n)||0,0,100)/100
 
 // An independent stream for each decision keeps the field stable when a
 // slider changes. Use absolute tiles so adjacent cells share the same noise.
-function random(x,y,seed){
+export function random(x,y,seed){
   let n=Math.imul(x,0x9e3779b1)^Math.imul(y,0x85ebca77)^seed
   n=Math.imul(n^(n>>>16),0x7feb352d)
   n=Math.imul(n^(n>>>15),0x846ca68b)
@@ -101,6 +108,7 @@ function eraseFilter(scope,mix){
   switch(scope){
     case "all": return ()=>true
     case "trees": return item=>item.tree
+    case "procedural": return (_,id,biome)=>biome!=null
     case "cover": return item=>!item.tree
     case "mix": {
       // Match enabled variants by exact sprite, never by a coarser family.
@@ -123,7 +131,15 @@ export function createForestStroke(world,catalog,groups,settings,options={}){
   // Imported plants can occupy Stack slots instead of their normal paint
   // layer. An eraser checks each actual slot before removing its sprite.
   const {known,mix}=makeGroups(groups,settings,erase?()=>false:blocked)
-  const matches=erase&&eraseFilter(settings.eraseScope??"all",mix)
+  const procedural=settings.generation==="procedural"
+  const biome=procedural&&!erase?(settings.biome??230):undefined
+  const jumbo=percent(settings.jumbo??25)
+  if(biome!=null){
+    if(!Number.isInteger(biome)||!Object.hasOwn(forestBiomes,biome))throw Error("Choose a forest biome.")
+    mix.length=0
+    if(!blocked(generated.layer))mix.push(generated)
+  }
+  const matches=erase&&eraseFilter(settings.eraseScope??(procedural?"procedural":"all"),mix)
   const choose=picker(mix),under=picker(mix.filter(g=>!g.tree))
   const ox=doc.origin[0]*256,oy=doc.origin[1]*256
   const stats={changed:0,skipped:0,counts:{}}
@@ -183,7 +199,7 @@ export function createForestStroke(world,catalog,groups,settings,options={}){
     const ground=stack?.["0_Floor"]||world.tile("0_Floor",x,y)
     if(!ground)return
     const base=describe(ground)
-    if(base.unsafe||naturalOnly&&!base.natural)return
+    if(base.unsafe||naturalOnly&&!base.natural||biome!=null&&!forestGround.test(ground))return
     let existing
     for(const k in stack){
       if(k==="0_Floor"||!k.startsWith("0_"))continue
@@ -193,7 +209,7 @@ export function createForestStroke(world,catalog,groups,settings,options={}){
       // Avoid blocking furniture, fences, roads, crops or a hidden layer.
       if(!growthLayer.test(k)||!item.flora||mode==="add")return
       if(erase){
-        if(blocked(k.slice(2))||!matches(item,stack[k]))continue
+        if(blocked(k.slice(2))||!matches(item,stack[k],world.treeBiome(k,x,y)))continue
       }else if(blocked(k.slice(2)))return
       ;(existing??=[]).push(k)
     }
@@ -211,8 +227,9 @@ export function createForestStroke(world,catalog,groups,settings,options={}){
     }
     const layer=group.layer,target="0_"+layer
     if(stack?.[target]&&!existing?.includes(target))return
-    const id=group.tiles[Math.floor(random(x+ox,y+oy,seed^0x74697265)*group.tiles.length)]
-    if(stack?.[target]===id&&existing?.length===1)return
+    const id=biome!=null&&random(x+ox,y+oy,seed^0x4a554d42)<jumbo?"jumbo_tree_01_0":
+      group.tiles[Math.floor(random(x+ox,y+oy,seed^0x74697265)*group.tiles.length)]
+    if(stack?.[target]===id&&existing?.length===1&&world.treeBiome(target,x,y)===biome)return
     return {existing,id,layer,group:group.id,tree:group.tree}
   }
 
@@ -267,13 +284,13 @@ export function createForestStroke(world,catalog,groups,settings,options={}){
       }
       const {existing,id,layer,group,tree}=place
       if(preview){
-        output.push({x,y,id,layer,group})
+        output.push(biome!=null?{x,y,id,layer,group,biome}:{x,y,id,layer,group})
         temporary.set(n,tree)
         if(output.length>=limit)break
       }else{
         const target="0_"+layer
         if(existing)for(const k of existing)if(!id||k!==target)world.set(k,x,y,null)
-        if(id)world.set(target,x,y,id)
+        if(id)world.set(target,x,y,id,biome)
         if(trees)trees[n]=tree?2:1
         stats.changed++
         stats.counts[group]=(stats.counts[group]||0)+1

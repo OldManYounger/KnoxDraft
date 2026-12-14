@@ -49,12 +49,16 @@ def _sheets():
 
 @lru_cache(maxsize=1024)
 def _sheet(name):
-    path = _sheets().get(name)
-    if path is None:
+    # The B42 marker sheets are outside the standard 2x artwork packs.
+    # WorldEd accepts their native grids directly, including 1x trees.
+    special = {"jumbo_tree_01": SHEETS/"jumbo_tree_01.png",
+               "vegetation_trees_01": SHEETS.parent/"vegetation_trees_01.png"}
+    path = special.get(name) or _sheets().get(name)
+    if path is None or not path.is_file():
         raise ValueError(f"Missing mapping tilesheet {name!r}")
     with Image.open(path) as image:
         w, h = image.size
-    if w != 1024 or h % 256:
+    if w != (512 if name=="vegetation_trees_01" else 1024) or h % (w//4):
         raise ValueError(f"Unsupported sheet dimensions for {name!r} ({w} × {h})")
     return path, w, h
 
@@ -108,8 +112,8 @@ def cell_tmx(project: dict, cx: int, cy: int, *, local: bool = True) -> bytes:
     for name, pairs in by_sheet.items():
         try:
             path, width, height = _sheet(name)
-            count = width//128 * (height//256)
-            source = path.as_posix() if local else "Tiles/2x/" + path.relative_to(SHEETS).as_posix()
+            count = 8*(height//(width//4))
+            source = path.as_posix() if local else "Tiles/" + path.relative_to(SHEETS.parent).as_posix()
             if any(offset >= count for _,offset in pairs):
                 raise ValueError(f"A sprite falls outside the mapping sheet {name!r}")
         except ValueError:
@@ -121,7 +125,7 @@ def cell_tmx(project: dict, cx: int, cy: int, *, local: bool = True) -> bytes:
             count = 8*(height//256)
             source = "Tiles/2x/Unresolved/" + name + ".png"
         ts = ET.SubElement(root,"tileset",name=name,firstgid=str(first),
-                           tilewidth="128",tileheight="256")
+                           tilewidth=str(width//8),tileheight=str(width//4))
         ET.SubElement(ts,"image",source=source,width=str(width),height=str(height))
         for tile, offset in pairs:
             if not 0 <= offset < count:
@@ -239,6 +243,8 @@ def export_project(project: dict) -> bytes:
     heat.save(bmp,format="BMP")
     meta = {key:project[key] for key in ("name","id","ground","rooms","spawn","parking","roads")}
     meta.update({key:project[key] for key in OPTIONAL if key in project})
+    if "proceduralTrees" in project:
+        meta["proceduralTrees"] = project["proceduralTrees"]
     # TMX stores a fully filled floor even where the editor has no explicit brush stroke.
     meta["explicitGround"] = [key for key,tile in project["layers"].get("0_Floor",{}).items()
                               if tile==project["ground"]]
@@ -254,6 +260,9 @@ def export_project(project: dict) -> bytes:
                 raise ValueError("Interchange allows 64 MiB total and 16 MiB per file. Save the native .zmap instead.")
             archive.writestr(name, content)
         notes = []
+        if project.get("proceduralTrees"):
+            notes.append("Reimport the complete ZIP into KnoxDraft to export procedural tree biomes. "
+                         "A TMX on its own stores only their marker tiles.")
         for cy in range(h):
             for cx in range(w):
                 name = f"cell_{cx}_{cy}.tmx"
@@ -278,7 +287,7 @@ def export_project(project: dict) -> bytes:
             put(f"buildings/room_{i:03}.tbx", _building(project,room))
         put("README.txt",("\n".join([
             "Open world.pzw in WorldEd. For the matching game art, configure your local Tiles path",
-            "or place a local Tiles/2x/ directory next to the extracted cell files.",
+            "or place a local Tiles/ directory next to the extracted cell files.",
             "Choose local tile-definition and lots output directories before compiling.",
             "The TMX maps contain the actual tiles and room rectangles.",
             "Optional TBX files are independent room snapshots. Their edits do not update the map.",
@@ -758,6 +767,9 @@ class _Reader:
         if len(seen | covered)<w*h:
             self.warn("Unmapped cells use the default ground.")
         if self.metadata:
+            # Validate marker links only after reading the corresponding TMX tiles.
+            if "proceduralTrees" in meta:
+                self.doc["proceduralTrees"] = meta["proceduralTrees"]
             # Rejoin clipped rooms only if no external editor changed the source rectangles.
             def fragments(rooms):
                 return Counter(key for r in rooms for cx in range(w) for cy in range(h)

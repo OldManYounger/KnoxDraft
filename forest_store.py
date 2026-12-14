@@ -7,21 +7,32 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
-from editor_model import ensure
+from editor_model import FOREST_BIOMES, ensure
 
 
 def validate(settings):
     numeric = {"size":(1,101),"density":(0,100),"feather":(0,100),"clustering":(0,100),
                "spacing":(0,5),"seed":(0,4294967295)}
     flags = {"protectZones","naturalOnly","shuffle"}
+    # Existing fixed-tile recipes load without a migration or disk rewrite.
+    optional = {"eraseScope","generation","biome","jumbo"}
     ensure(isinstance(settings,dict) and
-           settings.keys()-{"eraseScope"}==numeric.keys()|flags|{"weights","excluded","mode","shape"},
+           settings.keys()-optional==numeric.keys()|flags|{"weights","excluded","mode","shape"},
            "Unrecognized brush fields.")
+    generation=settings.get("generation","fixed")
+    ensure(generation in ("fixed","procedural"),"Unknown forest generation mode.")
+    if "biome" in settings or generation=="procedural":
+        red=settings.get("biome")
+        ensure(type(red) is int and red in FOREST_BIOMES,"Invalid forest brush biome.")
+    if "jumbo" in settings or generation=="procedural":
+        numeric["jumbo"]=(0,100)
     for name,(low,high) in numeric.items():
-        n=settings[name]
+        n=settings.get(name)
         ensure(type(n) is int and low<=n<=high,"Invalid brush "+name+".")
+    scope=settings.get("eraseScope","all")
     ensure(all(type(settings[k]) is bool for k in flags) and
-           settings.get("eraseScope","all") in ("all","trees","cover","mix") and
+           scope in ("all","trees","cover","mix","procedural") and
+           (generation=="fixed" or scope!="mix") and
            settings["mode"] in ("add","replace","erase") and settings["shape"] in ("circle","square"),
            "Invalid brush controls.")
     weights=settings["weights"]

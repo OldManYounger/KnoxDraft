@@ -1,7 +1,20 @@
 /* SPDX-License-Identifier: MPL-2.0 */
 dialog:has(.building-panel){width:min(644px,95vw);max-width:95vw}
 dialog:has(#objects-panel),dialog:has(#room-fields){width:min(550px,94vw)}
-#room-fields>label{margin-bottom:10px}
+#room-fields>label,#room-fields>.room-field{margin-bottom:10px}
+.room-field{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
+.room-picker{position:relative}
+.room-picker input[role=combobox]{padding-right:30px;text-overflow:ellipsis;color:var(--ink)}
+.room-picker button{position:absolute;right:2px;top:2px;bottom:2px;width:28px}
+.room-picker button::after{content:"";width:6px;height:6px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg)}
+.room-picker input[aria-expanded=true]+button::after{transform:translateY(2px) rotate(225deg)}
+.room-results{position:fixed;z-index:50;overflow:auto;overscroll-behavior:contain;border:1px solid #46525e;border-radius:7px;padding:4px;background:var(--panel);box-shadow:0 10px 24px #0007;color:var(--sub);font-size:13px;user-select:none}
+.room-results [role=option]{padding:6px 8px;border-radius:4px;white-space:nowrap;cursor:pointer;color:var(--ink)}
+.room-results [role=option]:hover{background:var(--light)}
+.room-results [aria-selected=true]{background:var(--tint);color:var(--mint)}
+#options .room-field{align-items:center;flex-direction:row;gap:8px}
+#options .room-picker{width:170px}
+#options .room-picker input{height:29px}
 #objects-panel #object-count{margin:10px 0 5px;font-size:12px;color:var(--sub)}
 #object-list .object-row{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line)}
 #object-list .object-row button{border-bottom:none}
