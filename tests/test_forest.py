@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
+import _paths  # noqa: F401
 from editor_model import ROOT, Store
 from forest_store import brushes
 from map_features import foliage_masks, write_features

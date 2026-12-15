@@ -16,7 +16,8 @@ from tempfile import mkdtemp
 
 from PIL import Image
 
-from forest_game import ROOT, PLOT, forage, inspect_packages, observe, observed
+from _paths import ROOT
+from forest_game import PLOT, forage, inspect_packages, observe, observed
 from cell_reader import read_cell
 from editor_assets import catalog
 from editor_export import build

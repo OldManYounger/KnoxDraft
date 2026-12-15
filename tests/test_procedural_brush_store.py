@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 
+import _paths  # noqa: F401
 from editor_model import FOREST_BIOMES, ROOT, Store
 from forest_store import brushes, validate
 

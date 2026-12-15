@@ -8,6 +8,8 @@ The app sets the window's Windows taskbar identity to `KnoxDraft.Local.Editor` w
 
 ## Runtime and rebuild
 
+Close the editor before pulling updates. Run a `.cmd` launcher once after updating so it can rebuild the cached executable when the C# sources change. To check the current installation without opening a window, run `.\desktop\launch.cmd --check` from the repository root. The launchers load `backend/start_mapper.py` and still read `mapper.local.json` from the application root.
+
 A clean install uses the Windows x64 .NET Framework compiler and a private CPython 3.14.11 runtime with Pillow 13.0.0 in `MapperRuntime` under the selected dependencies folder. Choose the offline packages or explicitly allow their download in setup. The runtime ignores user packages and `PYTHONPATH`. Keep the application source in place. The launcher is unsigned.
 
 Developers can rebuild the launcher and optional bundled runtime in `build/desktop` with 64-bit CPython 3.12 and the pinned requirements. Existing users with an older launcher can use this command to update it. Run the unit tests after configuring the application.

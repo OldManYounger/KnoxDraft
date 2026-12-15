@@ -21,6 +21,8 @@ Extract the application into a writable local folder outside the game and Worksh
 
 Choose **Review setup**. Supply only missing components, check the paths and click **Apply and open**. Existing installations can reuse their packaged runtime. To change settings later, close the editor and run **[Setup KnoxDraft.cmd](Setup%20KnoxDraft.cmd)**. Local settings are stored in `mapper.local.json` beside the launcher scripts. Keep that file private.
 
+**Updating an existing copy** — Close KnoxDraft before updating. After pulling changes, run either `.cmd` launcher once to refresh the cached executable before using a pinned shortcut. If installing from a ZIP, extract it into a fresh folder and select your existing dependencies and working folder in setup.
+
 ### Packages for a clean install
 
 - Provide `PZ_Mapping_Tools_build20261119d.zip` from the [Windows mapping suite release](https://github.com/Unjammer/PZ_Mapping_Tools/releases/tag/43.00B261119d) and a lawfully obtained `tilesheets_42.22.zip` matching the [recorded checksums](docs/checksums.md). Choose them individually. The installer does not download game artwork.
@@ -75,6 +77,10 @@ The final spawn is (11132, 8315, 0). Look west one square for a blue carpet tile
 
 The [automated checks](docs/vanilla.md#repeat-the-checks) cover the editor and map exports. The following commands reproduce the Alder Rest sample. Generated builds, playtest profiles and test reports stay local.
 
+The [lua/](lua/) folder holds the templates used in exported mods. Its [tests/](lua/tests/) subfolder contains observers for disposable playtest profiles only.
+
+Python application scripts live in [backend/](backend/). Run them from the repository root with their path, for example `python -B backend/mapper.py --no-browser`. For custom Python scripts that import editor modules, add the absolute path to `backend/` to the script’s module search path. The Windows launchers and tests already handle this.
+
 ## Reproduce the build on Windows
 
 For development, use a separate Python 3.12 environment with `python -m pip install -r requirements.txt` and complete setup first. Use a disposable checkout as the working folder for tests, or set `ZM_CONFIG_FILE` to an absolute path to a separate settings file for that checkout. The Windows launcher always uses its own settings. Browser tests also require locally installed Playwright, Node.js and a compatible browser. Set `PLAYWRIGHT_PATH` only for an alternative Playwright module directory.
@@ -82,8 +88,8 @@ For development, use a separate Python 3.12 environment with `python -m pip inst
 ```powershell
 $py = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 
-& $py -B build_cell.py --variant a
-& $py -B build_cell.py --variant b
+& $py -B backend/build_cell.py --variant a
+& $py -B backend/build_cell.py --variant b
 & $py -B -m unittest discover -s tests -v
 ```
 
@@ -104,6 +110,6 @@ $b = Get-ChildItem -Directory -Path 'build/alder-b-*' | Where-Object { Test-Path
 & $py -B tests/playtest.py --mod (Join-Path $b.FullName 'local/ZM_AlderRest')
 ```
 
-Read each `report.json`, inspect `console.txt` for new errors and review the screenshots. To prepare a clean play profile use `stage_play.py` with the B build directory and its passing test profile as positional arguments. It verifies all mod file hashes against the tested copy and rejects pre-existing destinations. The default name is `AlderRest`. Use `--name AlderRest2` for a subsequent staging run to keep existing saves. The supplied launcher points only to the original `AlderRest` profile.
+Read each `report.json`, inspect `console.txt` for new errors and review the screenshots. To prepare a clean play profile use `backend/stage_play.py` with the B build directory and its passing test profile as positional arguments. It verifies all mod file hashes against the tested copy and rejects pre-existing destinations. The default name is `AlderRest`. Use `--name AlderRest2` for a subsequent staging run to keep existing saves. The supplied launcher points only to the original `AlderRest` profile.
 
 Generated reports and screenshots stay in the local `test-environment` directory.

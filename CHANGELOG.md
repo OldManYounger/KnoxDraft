@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Matching pieces and personal tags
+
+- Select a tile or **Alt + click** to sample one, then press **J** to open [Matching pieces](docs/editor.md#find-matching-pieces). Switch between sets, filter by role, expand the panel or lock a set while searching the rest of the library. Click the active tile thumbnail to return to its sets.
+- Find corners, doorway and window openings, low walls, arches, gables and trim across sheets that share a wall finish. Sets also cover furniture, fences, roofs, stairs, road markings and other assemblies. Search recognizes finish, role and direction.
+- Browse compatible doors, frames and window inserts by edge and shape. Follow links between overlays and their base tiles or between intact and damaged pieces. **Orientations** shows related rotations and mirrors. **Same sheet** lets you browse nearby artwork when a specific match is unavailable.
+- Layer suggestions distinguish wall openings, frames, doors and windows. Wall overlays go on **Furniture2** so placing one preserves the underlying wall.
+- Create personal sets with **Tags**. Search with `#tag` or choose **Tagged**. Each tile supports up to 16 tags of 40 characters each. Tags stay in the local browser or desktop profile, separate from saved maps and exports.
+
+### Updating and development
+
+- **Close KnoxDraft before updating**, then run a `.cmd` launcher once before using a pinned shortcut. The launcher rebuilds when its C# sources change. Run `desktop\launch.cmd --check` to verify setup without opening the editor.
+- Moved the Python application and WorldEd helper to [backend/](backend/). Direct commands now use paths such as `python -B backend/mapper.py`. Existing settings, dependencies and saved projects keep their locations.
+- Moved the export templates to [lua/](lua/) and disposable playtest observers to [lua/tests/](lua/tests/). Generated local and Workshop mods retain their existing paths. Setup protects the new source directories from dependency installs.
+- Expanded Git exclusions for local map sources, prefabs, custom tiles and brush settings. Updated the editor and setup guides, licensing links and tests for tile sets, search, tags, startup paths and observer packaging.
+
+## 2026-12-13 · [Editor update](https://github.com/OldManYounger/KnoxDraft/commit/b79fd56)
+
 Changes since the [initial Build 42 release](https://github.com/OldManYounger/KnoxDraft/commit/b8b8a0a).
 
 ### Container loot

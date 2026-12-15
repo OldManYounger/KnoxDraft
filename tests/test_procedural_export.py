@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
+import _paths  # noqa: F401
 from cell_reader import read_cell
 from editor_assets import catalog
 from editor_export import build

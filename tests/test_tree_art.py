@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from PIL import Image
 
+import _paths  # noqa: F401
 import tree_art
 
 

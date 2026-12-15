@@ -7,9 +7,7 @@ import subprocess
 import sys
 from tempfile import mkdtemp
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
+from _paths import ROOT
 from atlas import zone_overlay
 from editor_export import build
 from vanilla import import_cells, verify_source

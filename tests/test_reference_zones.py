@@ -10,6 +10,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import _paths  # noqa: F401
 from atlas import zone_overlay
 from editor_export import build
 from editor_model import ROOT, check

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import _paths  # noqa: F401
 from alder import ROOT, Scene
 from build_cell import verify, worldmap
 from cell_reader import read_cell
@@ -20,7 +21,7 @@ class CellTest(unittest.TestCase):
     def setUp(self):
         self.scene = Scene("b")
         candidates = list((ROOT/"build").glob("alder-b-*/checks.json"))
-        self.assertTrue(candidates, "Run build_cell.py --variant b first")
+        self.assertTrue(candidates, "Run python backend/build_cell.py --variant b first")
         self.folder = max(candidates,key=lambda p:p.stat().st_mtime).parent
         self.key = f"{self.scene.cx}_{self.scene.cy}"
 

@@ -44,7 +44,7 @@ internal sealed class Locations {
         if (Contains(tools, data) || Contains(tools, Launcher.Root) || data == Path.GetPathRoot(data))
             throw new IOException("Choose a dedicated dependencies folder and a separate working folder.");
         foreach (string parent in new[]{data, Launcher.Root}) {
-            foreach (string folder in new[]{"projects","build","test-environment","dist",".git","frontend"}) {
+            foreach (string folder in new[]{"projects","build","test-environment","dist",".git","backend","frontend","lua"}) {
                 if (Contains(Path.Combine(parent,folder),tools))
                     throw new IOException("Keep dependencies outside projects, builds and app internals.");
             }
@@ -66,7 +66,7 @@ internal static class Launcher {
     internal static int Python(Locations paths, string mode, object payload, Action<string> progress) {
         bool setup = mode == "--configure" || mode == "--check";
         var info = new ProcessStartInfo(Path.Combine(paths.Runtime(), "python.exe"));
-        info.Arguments = "-I -B \"" + Path.Combine(Root,"start_mapper.py") + "\" " + mode;
+        info.Arguments = "-I -B \"" + Path.Combine(Root,"backend","start_mapper.py") + "\" " + mode;
         info.WorkingDirectory = Root;
         info.UseShellExecute = false;
         info.CreateNoWindow = mode != "--browser" && mode != "--alder";

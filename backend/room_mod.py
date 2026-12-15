@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MPL-2.0
 """Generate an ordinary B42 Lua map component for structural edits to populated cells."""
 import json
-from pathlib import Path
+
 from editor_model import ensure
+from mapper_config import LUA_DIR
 
 
 def _literal(value):
@@ -28,7 +29,7 @@ def install(doc, folder, version, title, summary):
     for edit in updates:
         counts["updated" if edit["before"] and edit["after"] else
                "added" if edit["after"] else "removed"] += 1
-    script = Path(__file__).with_name("room_mod.lua").read_text(encoding="utf-8")
+    script = (LUA_DIR / "room_mod.lua").read_text(encoding="utf-8")
     lua = version / "media/lua/shared"
     lua.mkdir(parents=True, exist_ok=True)
     path = lua / ("ZMRooms_" + doc["id"] + ".lua")

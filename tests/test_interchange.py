@@ -12,6 +12,7 @@ import zlib
 
 from PIL import Image
 
+import _paths  # noqa: F401
 from editor_interchange import cell_tmx, export_project, import_project, layer_keys
 from editor_model import starter
 from mapper_paths import SHEETS

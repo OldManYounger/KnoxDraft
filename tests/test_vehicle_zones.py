@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import _paths  # noqa: F401
 from editor_model import ROOT
 from map_features import check_features
 import vehicle_zones as zones

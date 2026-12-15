@@ -29,10 +29,15 @@ export function caption(id,meta,i,door=doorTile(...splitTile(id))){
 }
 export function suggestLayer(id,catalog){
   const [name,i]=splitTile(id), meta=catalog[name], props=meta?.props[i]||{}
+  // Wall decorations belong above the structure, never in its place.
+  if("WallOverlay" in props||/^(walls_house_|overlay_.*wall|fixtures_overlay_)/.test(name))return "Furniture2"
   if(/overlay|trafficlines/.test(name))return "FloorOverlay"
   if(/frames/.test(name))return "Frames"
   if(doorTile(name,i))return "Doors"
-  if(name==="fixtures_doors_01"&&("windowN" in props||"windowW" in props))return "Windows"
+  if("windowN" in props||"windowW" in props)return "Windows"
+  if("doorN" in props||"doorW" in props)return "Doors"
+  if("doorFrN" in props||"doorFrW" in props)return "Frames"
+  if("DoorWallN" in props||"DoorWallW" in props||"WindowN" in props||"WindowW" in props)return "Walls"
   // Flower beds also carry solidfloor. Keep their underlying terrain intact.
   if(meta?.category==="Vegetation")return "Vegetation"
   if("solidfloor" in props||/^(blends|floors|street_curbs)/.test(name))return "Floor"

@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "mapper.local.json"
+LUA_DIR = ROOT / "lua"
 BUNDLED = ROOT / "build/desktop/runtime"
 
 
@@ -55,7 +56,7 @@ class Locations:
         # A portable install may keep tools beside projects, never inside a writable store.
         if (tools == data or data.is_relative_to(tools) or ROOT.is_relative_to(tools)
                 or any(overlap(tools, data/name) for name in ("projects","build","test-environment","dist"))
-                or any(overlap(tools, ROOT/name) for name in ("build/desktop","frontend",".git"))):
+                or any(overlap(tools, ROOT/name) for name in ("build/desktop","backend","frontend","lua",".git"))):
             raise ValueError("Use a dedicated dependencies folder separate from projects, builds and app files.")
         for name in ("projects", "build", "test-environment", "dist"):
             direct(str(data/name), name)

@@ -6,6 +6,7 @@ from struct import pack
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import _paths  # noqa: F401
 import atlas
 
 

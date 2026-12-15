@@ -19,6 +19,7 @@ For the Windows app, use the [desktop launcher](desktop.md). Both launchers shar
 | Page Up / Page Down | Change the active floor. New projects allow −2 through 7 and vanilla copies allow −32 through 31. Use the stacked layers button to isolate the level. |
 | G, C, map pin toggle | Show grid, fade front walls along room edges or toggle spawn and parking markers. |
 | /, I or Alt + click | Search tile IDs, labels and properties, or sample the top visible tile on the current floor. |
+| J | Toggle [Matching pieces](#find-matching-pieces) for the selected or sampled tile. |
 | B, E, [ and ] | Paint or erase on the selected layer and change square brush size. Erasing the ground restores default terrain. |
 | W, [ and ] | Open the [forest brush](forests.md) and change its size. On floor 0, drag to scatter foliage or press V, select a rectangle, then W and **Fill selection**. |
 | L, U, K | Paint a straight line, filled rectangle or connected region. A selection limits the bucket. |
@@ -37,6 +38,17 @@ For the Windows app, use the [desktop launcher](desktop.md). Both launchers shar
 Pick a tile before overriding its suggested layer. The eye and lock controls prevent painting hidden or locked layers. Resize either panel by dragging its inner edge. On a narrow window use the toolbar's panel buttons. The top-down view simplifies doors and walls. Isometric art, cutaways and the low-zoom overview are editing aids. Check movement and actual appearance in game.
 
 Press **Z** and click a room to edit or remove it directly. **Edit → Map objects** also provides a searchable list of rooms, roads and parking zones. In [vanilla copies](vanilla.md#change-rooms-and-buildings), use the **Building** selector on an added room to join it to an existing structure. Changing boundaries leaves painted tiles in place. Erasing asphalt retains the road zone. Roads can span cells. Keep new rooms and buildings inside one cell.
+
+## Find matching pieces
+
+1. Select a tile in the library or **Alt + click** an existing tile on the map. If another tile is in front, hide that layer before sampling.
+2. Click **Matching pieces** above the selected tile or press **J**. Try searching for `brown brick exterior wall` and selecting its north wall. The set includes corners, doorways, window openings, low walls, arches and gables from several sheets.
+3. Use the first dropdown to switch sets when a piece belongs to several. Use **All pieces** to filter by role. Selecting a doorway or window opening offers fittings for its edge and shape where available. Choose the opening first, paint it, then put the fixture on its suggested layer at the same square. Hover a tile to check its ID and layer.
+4. The lock keeps a set open while you browse other tiles. The expand button gives it more space. On short screens, typing in search brings the regular library back. Click the active tile thumbnail to unlock and browse that tile’s own set.
+
+**Tags** lets you make a personal set. Enter comma-separated names, or click existing names to reuse them. Give two tiles the same tag and choose it in the first dropdown. Type `#` and a tag in search or select **Tagged** to find them later. Remove a name from the field to untag that tile. Tags stay in the local browser or desktop profile, separate from map saves and exports.
+
+KnoxDraft uses the installed mapping definitions and verified stock links. A fitting, damage variant or overlay is a separate choice. **Same sheet** lets you browse the artwork when there is no specific match. Tiles on the same sheet can have different materials, sizes and uses.
 
 ## Inspect container loot
 
@@ -81,7 +93,8 @@ Use a development Python environment in the project directory and complete [setu
 $py = (Get-Command python -CommandType Application | Select-Object -First 1).Source
 $env:ZM_TEST_WORLDED = '1'
 & $py -B -m unittest discover -s tests -v
-node --test tests/model.test.mjs tests/loot_rules.test.mjs
+node --test tests/model.test.mjs tests/loot_rules.test.mjs tests/tile_sets.test.mjs
+& $py -B tests/matches_ui.py
 & $py -B tests/loot_ui.py
 & $py -B tests/editor_ui.py
 & $py -B tests/editor_game.py

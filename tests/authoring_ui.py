@@ -10,9 +10,7 @@ from tempfile import mkdtemp
 import threading
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
+from _paths import ROOT
 from cell_reader import read_cell
 from editor_assets import catalog
 from mapper import EditorServer

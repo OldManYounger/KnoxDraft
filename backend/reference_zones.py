@@ -5,10 +5,10 @@ from copy import deepcopy
 from functools import lru_cache
 from hashlib import sha256
 import json
-from pathlib import Path
 import re
 
 from editor_model import ensure
+from mapper_config import LUA_DIR
 import vanilla
 
 # metazoneHandler.lua skips these objects. Terrain, streets and roomtones.lua
@@ -408,7 +408,7 @@ def install(doc, version, title, summary):
     ensure(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,62}", doc["id"]), "Invalid mod ID.")
     folder = version/"media/lua/shared"
     folder.mkdir(parents=True, exist_ok=True)
-    script = Path(__file__).with_name("reference_zones.lua").read_text(encoding="utf-8")
+    script = (LUA_DIR / "reference_zones.lua").read_text(encoding="utf-8")
     with (folder/("ZMZones_"+doc["id"]+".lua")).open("x", encoding="utf-8", newline="\n") as out:
         out.write(script.rstrip() + "\n\n")
         out.write(f'ZMReferenceZonesV2.plans[{_lua(doc["id"])}] = {{map={_lua(title)}, rows={{\n')

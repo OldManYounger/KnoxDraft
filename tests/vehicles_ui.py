@@ -10,9 +10,7 @@ import threading
 from uuid import uuid4
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
+from _paths import ROOT
 from mapper import EditorServer
 from vehicle_zones import DEFAULTS
 from vehicles_game import fixture

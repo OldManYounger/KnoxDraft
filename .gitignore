@@ -24,6 +24,16 @@
 **/dist/
 **/projects/
 *.zmap
+*.prefab.json
+*.local.json
+*.pzw
+*.tmx
+*.tbx
+*.modid
+forest-brushes.json
+**/Custom.pack/
+**/Custom Tiles/
+**/custom-tiles/
 *.tmp
 **/__pycache__/
 *.pyc

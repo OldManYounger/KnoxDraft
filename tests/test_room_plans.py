@@ -8,6 +8,7 @@ from unittest import TestCase
 import xml.etree.ElementTree as ET
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import _paths  # noqa: F401
 from cell_reader import Room, _Reader, _header, read_cell
 from editor_assets import catalog
 from editor_export import build

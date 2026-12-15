@@ -15,9 +15,7 @@ import sys
 from tempfile import mkdtemp
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
+from _paths import ROOT
 import vanilla
 from editor_assets import catalog
 from editor_export import build

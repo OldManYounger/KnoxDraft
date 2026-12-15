@@ -10,7 +10,7 @@ The [Mozilla Public License 2.0](LICENSE) applies to original KnoxDraft source c
 
 **All proprietary Project Zomboid materials are excluded from the KnoxDraft license.** These include sprites, textures, tilesheets, artwork, maps, cells, scripts, binaries and game data. Reading, extracting, importing, caching, editing or exporting these materials does not grant any rights to redistribute them. Rights remain with The Indie Stone and the respective rights holders. See the [Indie Stone Terms](https://projectzomboid.com/blog/support/terms-conditions/) and [Modding Policy](https://projectzomboid.com/blog/modding-policy/).
 
-Making a map with KnoxDraft does not automatically place the author's original map content under the MPL. Some exports include KnoxDraft code from [heat_mod.lua](heat_mod.lua), [room_mod.lua](room_mod.lua) or [reference_zones.lua](reference_zones.lua). Keep the notices on those helpers when distributing them. Check the rights for every other resource in an export separately.
+Making a map with KnoxDraft does not automatically place the author's original map content under the MPL. Some exports include KnoxDraft code from [heat_mod.lua](lua/heat_mod.lua), [room_mod.lua](lua/room_mod.lua) or [reference_zones.lua](lua/reference_zones.lua). Keep the notices on those helpers when distributing them. Check the rights for every other resource in an export separately.
 
 ## Third-party material
 

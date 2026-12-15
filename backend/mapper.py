@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-"""KnoxDraft loopback service. Launch with python mapper.py."""
+"""KnoxDraft loopback service. Launch with python backend/mapper.py."""
 import argparse
 import gzip
 import json
@@ -34,12 +34,20 @@ class App:
         self.guard = threading.Lock()
         self.compiling = threading.Lock()
         self.index = None
+        self.tile_sets = None
 
     def catalog_bytes(self):
         with self.guard:
             if self.index is None:
                 self.index = gzip.compress(encode(catalog()),compresslevel=3)
             return self.index
+
+    def tile_set_bytes(self):
+        from tile_sets import build
+        with self.guard:
+            if self.tile_sets is None:
+                self.tile_sets=gzip.compress(encode(build(catalog())),compresslevel=3)
+            return self.tile_sets
 
     def start(self,doc):
         issues = validate(doc,catalog())
@@ -136,12 +144,14 @@ class Handler(BaseHTTPRequestHandler):
                         "/zones.js","/zone_tool.js","/zones.css","/zone_editor.js","/zone_changes.js",
                         "/vehicle_editor.js","/vehicles.css","/zone_editor.css","/zone_list.js",
                         "/forest.js","/foliage.js","/forest_panel.js","/forest.css","/tree_preview.js",
-                        "/loot.js","/loot_rules.js","/loot.css"}:
+                        "/loot.js","/loot_rules.js","/loot.css","/tile_sets.js","/matches.js","/matches.css"}:
                 return self.reply((ROOT/"frontend"/path[1:]).read_bytes(),
                                   {".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"}[Path(path).suffix])
             if path=="/api/forest-brushes":
                 from forest_store import brushes
                 return self.reply(brushes(app.store))
+            if path=="/api/tile-sets":
+                return self.reply(app.tile_set_bytes(),compressed=True)
             if path=="/api/catalog":
                 return self.reply(app.catalog_bytes(),compressed=True)
             if path.startswith("/tree/"):
@@ -185,6 +195,7 @@ class Handler(BaseHTTPRequestHandler):
                 result=add_custom(params.get("name",[""])[0],params.get("owner",[""])[0],body)
                 with app.guard:
                     app.index=None
+                    app.tile_sets=None
                 return self.reply(result)
             if path=="/api/import":
                 name=params.get("name",[""])[0]

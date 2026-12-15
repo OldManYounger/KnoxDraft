@@ -4,14 +4,12 @@ import csv
 import io
 import json
 import os
-from pathlib import Path
 import random
 import xml.etree.ElementTree as ET
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent
-from mapper_paths import SHEETS as TILES_2X
+from mapper_paths import ROOT, SHEETS as TILES_2X
 SHEETS = TILES_2X / "Tiles2x.pack"
 SPEC = ROOT / "test-projects" / "alder-rest.json"
 GRASS = [f"blends_natural_01_{i}" for i in (32, 37, 38, 39)]

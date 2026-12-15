@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: MPL-2.0
 """Package B42.22.2 population coverage separately from the terrain and room headers."""
-from pathlib import Path
 from struct import pack
 
 from cell_reader import Cell, _Reader, _header, _lots
 from editor_model import ensure
+from mapper_config import LUA_DIR
 from room_mod import _literal
 from vanilla import SOURCE, coordinates
 from vanilla_export import _header as encode_header
@@ -104,6 +104,6 @@ def install(doc, folder, version, data, title, summary):
         f.write("local changes = {\n")
         for row in changes:
             f.write("    " + _literal(row) + ",\n")
-        f.write("}\n" + Path(__file__).with_suffix(".lua").read_text(encoding="utf-8"))
+        f.write("}\n" + (LUA_DIR / "heat_mod.lua").read_text(encoding="utf-8"))
     summary["mapOrder"] = [*order[:-1], slot.name, _BASE, aux.name]
     summary["heatChanges"] = dict(chunks=count, peak=peak)

@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+from _paths import ROOT
 import mapper_config as config
 import start_mapper
 
@@ -50,6 +51,13 @@ class Installation(TestCase):
     def test_portable_layout_keeps_tools_beside_projects(self):
         portable = dict(self.doc, tools=str(self.data / "tools"))
         self.assertEqual(config.Locations.parse(portable).tools, self.data / "tools")
+
+    def test_source_folders_are_separate_from_settings_and_dependencies(self):
+        self.assertEqual(config.CONFIG, ROOT / "mapper.local.json")
+        self.assertEqual(config.BUNDLED, ROOT / "build/desktop/runtime")
+        for name in ("backend", "frontend", "lua"):
+            with self.subTest(folder=name), self.assertRaisesRegex(ValueError, "dedicated dependencies folder"):
+                config.Locations.parse(dict(self.doc, tools=str(ROOT / name / "tools")))
 
     def test_invalid_game_cannot_start_installation(self):
         with patch.object(start_mapper, "prepare") as prepare, patch.object(start_mapper, "save") as save:

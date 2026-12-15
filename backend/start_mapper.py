@@ -8,8 +8,9 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+# Isolated Python omits the script directory from its module search path.
+BACKEND = Path(__file__).resolve().parent
+sys.path.insert(0, str(BACKEND))
 
 from mapper_config import Locations, read, save
 from setup_tools import check_tools, prepare
@@ -63,7 +64,7 @@ def check_installation():
 
 
 def main():
-    # The interactive launcher always uses the file beside the source, even if
+    # The interactive launcher always uses the file in the app root, even if
     # invoked from a development shell configured for a disposable test store.
     os.environ.pop("ZM_CONFIG_FILE", None)
     mode, = sys.argv[1:]
@@ -89,10 +90,10 @@ def main():
                                 "-nosteam", "-modfolders", "mods"], cwd=loc.game)
     if mode == "--browser":
         sys.argv = ["mapper.py"]
-        runpy.run_path(str(ROOT/"mapper.py"), run_name="__main__")
+        runpy.run_path(str(BACKEND/"mapper.py"), run_name="__main__")
     elif mode in ("--desktop", "--smoke", "--window-smoke"):
         sys.argv = ["desktop.py"] + ([] if mode == "--desktop" else [mode])
-        runpy.run_path(str(ROOT/"desktop.py"), run_name="__main__")
+        runpy.run_path(str(BACKEND/"desktop.py"), run_name="__main__")
     else:
         return 2
     return 0

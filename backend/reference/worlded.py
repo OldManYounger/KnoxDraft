@@ -19,11 +19,10 @@ from xml.etree import ElementTree as ET
 from PIL import Image, ImageDraw
 
 
-ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     import sys
-    sys.path.insert(0,str(ROOT))
-from mapper_paths import GAME, SUITE, TILES
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mapper_paths import ROOT, GAME, SUITE, TILES
 CLI = SUITE / "bin" / "PZWorldEd_cli.exe"
 # https://github.com/spytheeuclidean-a11y/knoxmap/blob/main/knoxmap_setup.py
 CLI_SHA256 = "dbae186f1f1f541decd123604ec9fc822d930f8f7c1ec8b17c1b89874628f3e2"

@@ -10,6 +10,7 @@ from unittest.mock import patch
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
+import _paths  # noqa: F401
 import editor_export as exporter
 from editor_model import starter
 
@@ -135,6 +136,34 @@ class EditorExportTest(TestCase):
             os.environ["ZM_TEST_OPTIONS_INI"] = "options.ini"
             with self.assertRaisesRegex(ValueError, "absolute path"):
                 playtest.stage(profile, None)
+
+    def test_observers_are_staged_only_in_disposable_profiles(self):
+        import playtest
+
+        mod = self.folder / "local/ZM_MapTest"
+        (mod / "42").mkdir(parents=True)
+        (mod / "42/mod.info").write_text("id=ZM_MapTest\n")
+        (self.folder / "Workshop/ZM_MapTest").mkdir(parents=True)
+        cfg = dict.fromkeys(playtest.KEYS, 1)
+        cfg.update(id=mod.name, map="Map Test, KY", room="kitchen",
+                   markerTile="marker", nativeCheck=True, roomCheck=True)
+        (mod.parent / "probe.json").write_text(json.dumps(cfg))
+        source = (playtest.PROBES / "playtest.lua").read_text(encoding="utf-8")
+        self.assertTrue(source.strip())
+        with patch.object(playtest, "ROOT", self.root), patch.dict(os.environ, ZM_TEST_OPTIONS_INI=""):
+            for mode, args in (("control", dict(mod=None, control=True)),
+                               ("heat", dict(mod=None, heat=[8, 8, 8, 8])),
+                               ("rooms", dict(mod=mod))):
+                with self.subTest(mode=mode):
+                    profile = self.root / mode
+                    profile.mkdir()
+                    playtest.stage(profile, **args)
+                    observer = profile / "mods/ZMPlaytest/42/media/lua/client/ZMPlaytest.lua"
+                    script = observer.read_text(encoding="utf-8")
+                    self.assertIn("local cfg = {", script)
+                    self.assertTrue(script.endswith(source))
+                    self.assertEqual("local function roomChecks(" in script, mode == "rooms")
+        self.assertFalse(list(mod.rglob("*.lua")))
 
     def test_no_overwrite_or_escape(self):
         with self.assertRaisesRegex(ValueError, "build directory"):

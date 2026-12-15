@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import _paths  # noqa: F401
 from editor_assets import catalog
 from editor_model import Store, check, starter, validate
 

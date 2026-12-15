@@ -9,6 +9,7 @@ import {installRooms,appendRooms} from "./rooms.js"
 import {roomField,wireRoomField} from "./rooms.js"
 import {installAuthor} from "./author.js"
 import {installLootInspector} from "./loot.js"
+import {installMatches} from "./matches.js"
 import {installZoneTool} from "./zone_tool.js"
 import {installForest} from "./forest_panel.js"
 import {TreePreview,treeMarker} from "./tree_preview.js"
@@ -32,7 +33,7 @@ const s={layer:"Vegetation",tile:picks[0],tool:"brush",floor:0,hidden:new Set(),
 const active=()=>s.floor+"_"+s.layer
 let view, tex, catalog, index, byId, current, drag, clipboard, space=false, timer, job
 const actions={}
-let orientation=()=>{},author=()=>{},zones,forest,loot
+let orientation=()=>{},author=()=>{},zones,forest,loot,matches
 for(const e of $$("[data-icon]"))e.outerHTML=ico(e.dataset.icon)
 
 async function api(path,data,binary=false,keepalive=false){
@@ -300,7 +301,7 @@ $("#upload").onchange=async e=>{
 }
 
 // Tile library. Only request thumbnail pages visible in the scrolling panel.
-const categories=["Quick picks","All tiles","Favorites","Recent"]
+const categories=["Quick picks","All tiles","Favorites","Recent","Tagged"]
 const stored=key=>{try{return JSON.parse(localStorage.getItem(key))||[]}catch{return []}}
 const favorites=new Set(stored("favorites"))
 let recent=stored("recent"), results=[], shown=0, iconFrame
@@ -320,6 +321,7 @@ function imagesLoaded(thumb){
     if(current)tex.icon(current,current.dataset.pic)
     forest?.icons()
     loot?.icon()
+    matches?.icons()
     orientation()
     tex.trimSheets()
   })
@@ -334,14 +336,19 @@ function library(reset=false){
       .map(([name,m])=>option(name,m.label+" · "+name)).join("")
   }
   const sheet=$("#sheet").value
-  const list=cat==="Quick picks"&&!text[0]?picks:cat==="Favorites"?[...favorites]:cat==="Recent"?recent:null
+  const list=cat==="Quick picks"&&!text[0]?picks:cat==="Favorites"?[...favorites]:cat==="Recent"?recent:
+    cat==="Tagged"?[...matches.tagged.keys()]:null
   results=(list?list.map(id=>byId.get(id)).filter(Boolean):index)
-    .filter(t=>(!group||t.cat===group||(group==="Doors"&&t.door))&&(!sheet||t.id===sheet+"_"+t.n)&&text.every(term=>t.terms.includes(term)))
+    .filter(t=>(!group||t.cat===group||(group==="Doors"&&t.door))&&(!sheet||t.id===sheet+"_"+t.n)&&
+      text.every(term=>t.terms.includes(term)||matches.tagged.get(t.id)?.some(tag=>("#"+tag.toLowerCase()).includes(term))))
+  if(text[0]&&!list&&!sheet&&text.some(term=>["brick","wall","walls","siding","stone"].includes(term)))
+    results.sort((a,b)=>Number(b.partSection==="Walls & corners")-Number(a.partSection==="Walls & corners"))
   $("#tilecount").textContent=results.length.toLocaleString()+" tiles"
   toggle("favorites",cat==="Favorites");toggle("recent",cat==="Recent")
   observer.disconnect();visiblePics.clear()
   $("#tiles").innerHTML=results.length?"":'<small style="grid-column:1/-1;padding:10px;">'+
-    (cat==="Favorites"?"Star a tile to keep it here.":cat==="Recent"?"Pick a tile to add it here.":"No matching tiles.")+'</small>'
+    (cat==="Favorites"?"Star a tile to keep it here.":cat==="Recent"?"Pick a tile to add it here.":
+      cat==="Tagged"&&!matches.tagged.size?"Use Tags on a selected tile to start a set.":"No matching tiles.")+'</small>'
   $("#library").scrollTop=shown=0
   more()
 }
@@ -354,6 +361,12 @@ function more(){
     b.className="tile"+(t.id===s.tile?" chosen":"")
     b.title=t.label+"\n"+t.id;b.dataset.id=t.id
     let caption="<span>"+escape(t.label)+"</span>"
+    if(t.setName)b.title+="\n"+t.setName+(t.part?" · "+t.partSection+" · "+t.part:"")
+    if(t.part&&t.setName){
+      b.classList.add("part")
+      caption="<span>"+escape(t.setName)+"</span><small>"+escape(t.part)+"</small>"
+    }
+    if(matches.tagged.has(t.id))b.title+="\n"+matches.tagged.get(t.id).map(v=>"#"+v).join(" ")
     if(t.door){
       const d=t.door
       b.classList.add("door")
@@ -369,10 +382,11 @@ function more(){
   $("#more").hidden=shown>=results.length
 }
 $("#more").onclick=more
-$("#category").onchange=()=>library(true)
-$("#sheet").onchange=()=>library()
-$("#search").oninput=()=>library()
+$("#category").onchange=()=>{matches.manual();library(true)}
+$("#sheet").onchange=()=>{matches.manual();library()}
+$("#search").oninput=()=>{matches.manual();library()}
 for(const id of ["favorites","recent"])actions[id]=()=>{
+  matches.manual()
   const name=id==="recent"?"Recent":"Favorites"
   $("#category").value=$("#category").value===name?"Quick picks":name
   $("#search").value="";library(true)
@@ -394,16 +408,20 @@ function choose(id,layer=suggestLayer(id,catalog),sample=null){
   refresh()
 }
 function inspector(){
+  matches?.sync()
   const f=tex.frame(s.tile), t=byId.get(s.tile)
   view.trees?.update()
   const native=!f.bounds&&view.trees&&treeMarker(s.tile)
   const preview=!f.bounds&&s.sample&&view.trees?.resolve(s.tile,...s.sample,s.sampleBiome)
   const visual=preview?.base
   const label=s.sampleBiome?"Procedural tree marker":native?"Native tree marker":preview?(visual?tex.frame(visual).meta.label:
-    s.tile.startsWith("e_stumps_")?"Native stump":"Native tree"):t?.door?.name||t?.label||"Missing tile"
+    s.tile.startsWith("e_stumps_")?"Native stump":"Native tree"):t?.door?.name||(t?.part?t.setName:t?.label)||"Missing tile"
   const detail=s.sampleBiome?forestBiomes[s.sampleBiome]+" · Preview only":
-    native?"Preview only · "+(tex.frame(visual||s.tile).meta?.label||"Mixed trees"):t?.door?.detail||t?.cat||f.sheet
-  $("#activeTile").innerHTML=pic(visual||s.tile)+'<div class="grow"><b>'+escape(label)+'</b><small>'+escape(detail)+'</small></div>'+btn("star","","Star",favorites.has(s.tile)?"on":"","Toggle favorite")
+    native?"Preview only · "+(tex.frame(visual||s.tile).meta?.label||"Mixed trees"):t?.door?.detail||
+      (t?.part?t.partSection+" · "+t.part:t?.cat)||f.sheet
+  $("#activeTile").innerHTML='<button data-action="matchTile" title="Browse the selected tile’s matching pieces" aria-label="Show matches for this tile">'+
+    pic(visual||s.tile)+'</button><div class="grow"><b>'+escape(label)+'</b><small>'+escape(detail)+'</small></div>'+
+    btn("star","","Star",favorites.has(s.tile)?"on":"","Toggle favorite")
   $("#activeTile").classList.toggle("door",!!t?.door)
   $("#activeTile").title=t?.door?t.label+"\n"+t.door.hint:""
   tex.icon($("#activeTile canvas"),visual||s.tile)
@@ -858,7 +876,7 @@ const menus={
 }
 actions.help=()=>modal("Controls",credit+'<div class="list">'+Object.values(tools).map(([,name,k])=>prop(name,k)).join("")+
   prop("Pan","Space + drag or right drag")+prop("Sample tile","Alt + click")+prop("Zoom","Wheel or + / −")+prop("Brush width","[ and ]")+
-  prop("Tile search","/")+prop("Change floor","Page Up / Page Down")+prop("Center on spawn","Home")+prop("Fit map","F")+
+  prop("Tile search","/")+prop("Matching pieces","J")+prop("Change floor","Page Up / Page Down")+prop("Center on spawn","Home")+prop("Fit map","F")+
   prop("Rotate / reverse","R / Shift+R")+prop("Mirror","X")+
   prop("Cycle zones at a tile","Click again or [ / ]")+prop("Edit selected zone","Enter or pencil")+
   prop("Delete zone or rectangle","Delete")+
@@ -911,7 +929,8 @@ document.addEventListener("keydown",e=>{
   if(shortcut[k]){e.preventDefault();run(shortcut[k]);return}
   if(ctrl||e.altKey)return
   if(k===" "){e.preventDefault();space=true;canvas.dataset.tool="pan";return}
-  if(k==="/"){e.preventDefault();if(s.tool==="forest")setTool("brush");$("#search").focus();$("#search").select();return}
+  if(k==="j"){if(s.tool==="forest")setTool("brush");actions.matches();return}
+  if(k==="/"){e.preventDefault();if(s.tool==="forest")setTool("brush");matches.manual();$("#search").focus();$("#search").select();return}
   if(k==="["||k==="]"){
     if(s.tool==="forest"){forest.resize(k==="["?-1:1);return}
     const input=$('#options input[type="range"]')
@@ -925,7 +944,7 @@ window.addEventListener("keyup",e=>{if(e.key===" ")endPan()})
 window.addEventListener("blur",()=>{endPan();if(drag)cancelDrag()})
 
 async function start(){
-  const [data,assets]=await Promise.all([api("startup"),api("catalog")])
+  const [data,assets,sets]=await Promise.all([api("startup"),api("catalog"),api("tile-sets").catch(()=>null)])
   if(data.layers.join()!==LAYERS.join())throw Error("Mismatched layer definitions.")
   s.roomTypes=data.roomTypes
   catalog=assets
@@ -942,6 +961,8 @@ async function start(){
   forest=installForest({...context,canvas,zones,ico,ensureTrees})
   author=installAuthor({...context,zones})
   loot=installLootInspector({...context,zones})
+  matches=installMatches({...context,byId,library,choose,pic,ico,data:sets||{}})
+  if(!sets)notice("Tile sets unavailable. Tags and tilesheet browsing are still available.",true)
   $("#tools").innerHTML=Object.entries(tools).map(([tool,[icon,label,k]])=>
     '<button data-toolbutton="'+tool+'" aria-label="'+label+'" title="'+label+' ('+k+')">'+ico(icon)+'</button>').join("")
   $("#category").innerHTML=[...categories,...[...new Set(index.map(t=>t.cat))].sort()].map(v=>option(v)).join("")

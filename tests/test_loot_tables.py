@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import _paths  # noqa: F401
 import loot_tables as loot
 
 

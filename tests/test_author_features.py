@@ -10,6 +10,7 @@ from PIL import Image
 from zipfile import ZipFile
 from hashlib import sha256
 
+import _paths  # noqa: F401
 import editor_assets as assets
 import editor_interchange as exchange
 from editor_model import ROOT, check, validate, starter

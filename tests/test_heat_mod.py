@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import _paths  # noqa: F401
 from cell_reader import Cell, _Reader, _header, _lots
 import heat_mod
 from vanilla_export import _header as encode

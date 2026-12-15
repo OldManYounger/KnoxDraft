@@ -9,6 +9,7 @@ from unittest import TestCase
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
+import _paths  # noqa: F401
 import setup_tools as setup
 
 

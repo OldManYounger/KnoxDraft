@@ -2,12 +2,10 @@
 """Run against local Build 42 files, never the player's projects or saves."""
 from pathlib import Path
 import subprocess
-import sys
 from tempfile import mkdtemp
 from threading import Thread
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+from _paths import ROOT
 from mapper import EditorServer
 import vanilla
 from vanilla_export import write_lots

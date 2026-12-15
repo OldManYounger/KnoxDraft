@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
+import _paths  # noqa: F401
 import tree_biomes as trees
 
 

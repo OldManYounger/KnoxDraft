@@ -74,7 +74,7 @@ def _source(doc, folder):
 
 def _compile(pzw, count):
     ensure(sha256(worlded.CLI.read_bytes()).hexdigest() == worlded.CLI_SHA256,
-           "WorldEd executable differs from the pinned release. Check setup_tools.py.")
+           "WorldEd executable differs from the pinned release. Check backend/setup_tools.py.")
     log = pzw.with_suffix(".log")
     with _COMPILER, log.open("xb") as output:
         worlded.configure(GAME)

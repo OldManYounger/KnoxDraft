@@ -15,11 +15,11 @@ import time
 import traceback
 from uuid import UUID, uuid4
 
-ROOT = Path(__file__).resolve().parent
+from mapper_config import ROOT
+
 APP = ROOT/"build"/"desktop"
 APP_ID = "KnoxDraft.Local.Editor"
 PORT = 5174
-sys.path.insert(0,str(ROOT))
 
 
 def edge_path():

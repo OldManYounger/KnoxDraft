@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 import xml.etree.ElementTree as ET
 
+import _paths  # noqa: F401
 from editor_export import _map_files
 from editor_model import ROOT, check, starter
 from map_features import check_zone_edit, map_shapes, write_features, zone_options

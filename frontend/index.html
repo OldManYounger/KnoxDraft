@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="/vehicles.css">
   <link rel="stylesheet" href="/forest.css">
   <link rel="stylesheet" href="/loot.css">
+  <link rel="stylesheet" href="/matches.css">
 </head>
 <body>
 <header>
@@ -53,6 +54,26 @@
     </div>
     <div id="sheets" hidden><select aria-label="Tileset" id="sheet"></select></div>
     <div id="library"><div id="tiles"></div><button id="more" class="button">Show more</button></div>
+    <section id="matches" aria-label="Matching tile sets">
+      <div class="match-head">
+        <button id="match-toggle" aria-expanded="false" aria-controls="match-body" title="Matching pieces (J)">
+          <span id="match-arrow"><i data-icon="ChevronUp"></i></span>Matching pieces<small id="match-count"></small>
+        </button>
+        <button id="tile-tags" title="Edit tile tags">Tags</button>
+      </div>
+      <div id="match-body" hidden>
+        <div class="match-tools">
+          <select id="match-family" aria-label="Matching set"></select>
+          <button id="match-lock" aria-label="Lock matching set" aria-pressed="false" title="Keep this set while browsing other tiles"><i data-icon="LockOpen"></i></button>
+          <button id="match-expand" aria-label="Expand matching pieces"></button>
+        </div>
+        <div id="match-filter">
+          <select id="match-part" aria-label="Piece type or compatible fixtures"></select>
+          <button id="match-fit" hidden></button>
+        </div>
+        <div id="match-grid" tabindex="0" aria-label="Matching pieces"></div>
+      </div>
+    </section>
     <div id="activeTile"></div>
     <section id="forest-panel" aria-label="Forest brush settings" hidden></section>
     <div id="resizeL" class="resize"></div>

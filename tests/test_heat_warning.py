@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+import _paths  # noqa: F401
 from editor_model import validate
 
 

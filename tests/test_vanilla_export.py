@@ -9,6 +9,7 @@ from struct import unpack_from
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
+import _paths  # noqa: F401
 from cell_reader import read_cell
 from editor_assets import catalog
 from editor_model import ROOT

@@ -5,9 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
+from _paths import ROOT
 from alder import Scene
 from editor_model import starter, ensure
 

@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 
 from PIL import Image, ImageChops
 
+import _paths  # noqa: F401
 from cell_reader import Room, read_cell
 from editor_export import _map_files, build
 from editor_model import ROOT

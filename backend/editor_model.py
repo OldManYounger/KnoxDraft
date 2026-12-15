@@ -11,8 +11,8 @@ import tempfile
 import threading
 
 from alder import Scene, GRASS, ROAD, rectangle
+from mapper_config import ROOT
 
-ROOT = Path(__file__).resolve().parent
 LAYERS = ("Floor","FloorOverlay","Walls","Frames","Doors","Windows","Furniture",
           "Furniture2","Vegetation","Roof")
 MAX_BYTES = 64 * 1024 * 1024

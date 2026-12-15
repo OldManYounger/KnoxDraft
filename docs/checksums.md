@@ -16,4 +16,4 @@ To check a package yourself, open PowerShell in the download folder and substitu
 Get-FileHash -LiteralPath .\tilesheets_42.22.zip -Algorithm SHA256
 ```
 
-If the hash differs, verify the source and package version before proceeding. The installer pins are in [setup_tools.py](../setup_tools.py) and [PortablePython.cs](../desktop/PortablePython.cs).
+If the hash differs, verify the source and package version before proceeding. The installer pins are in [setup_tools.py](../backend/setup_tools.py) and [PortablePython.cs](../desktop/PortablePython.cs).

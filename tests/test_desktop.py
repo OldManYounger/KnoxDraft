@@ -8,6 +8,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from unittest import TestCase, skipUnless
 
+import _paths  # noqa: F401
 import desktop
 
 

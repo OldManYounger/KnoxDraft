@@ -20,14 +20,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+from _paths import ROOT
+from mapper_config import LUA_DIR
 from mapper_paths import GAME
+
+PROBES = LUA_DIR / "tests"
 
 PROBE = "ZMPlaytest"
 KEYS = "x y z markerX markerY doorX doorY furnitureX furnitureY vehicleX vehicleY".split()
@@ -86,7 +86,7 @@ def stage_heat(cache, mod, area, seed, replay_key, heat_auto, neighbor=None, zon
         "".join(f"    mod = {name},\n" for name in enabled) + "}\nmaps\n{\n}\n")
     (mods / "reset-mods-42_00.txt").write_text("Fresh Build 42 profile\n")
     literal = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items())
-    source = Path(__file__).with_name("playtest.lua").read_text(encoding="utf-8")
+    source = (PROBES / "playtest.lua").read_text(encoding="utf-8")
     (lua / "ZMPlaytest.lua").write_text("local cfg = {" + literal + "}\n" + source, encoding="utf-8")
     (cache / "probe.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
@@ -116,7 +116,7 @@ def stage(cache: Path, mod: Path | None, control=False, replay_key=None, heat=No
         (cache/"mods"/PROBE/"42/mod.info").write_text(f"name=Map control\nid={PROBE}\n")
         (cache/"mods/default.txt").write_text(f"VERSION = 1,\nmods\n{{\n mod = {PROBE},\n}}\nmaps\n{{\n}}\n")
         (cache/"mods/reset-mods-42_00.txt").write_text("Fresh Build 42 profile\n")
-        source = Path(__file__).with_name("playtest.lua").read_text(encoding="utf-8")
+        source = (PROBES / "playtest.lua").read_text(encoding="utf-8")
         cfg = "local cfg = {control=true, map='Muldraugh, KY', x=11130, y=8314, z=0}\n"
         if replay_key:
             cfg = ("local cfg = {control=true, map='Muldraugh, KY', x=8973, y=9198, z=0, "
@@ -160,11 +160,11 @@ def stage(cache: Path, mod: Path | None, control=False, replay_key=None, heat=No
         literal += ", nativeCheck=true"
         if cfg.get("group") is True:
             literal += ", group=true"
-    source = Path(__file__).with_name("playtest.lua").read_text(encoding="utf-8")
+    source = (PROBES / "playtest.lua").read_text(encoding="utf-8")
     if cfg.get("roomCheck") is True:
         if cfg.get("nativeCheck") is not True:
             raise ValueError("roomCheck requires nativeCheck")
-        source = Path(__file__).with_name("room_probe.lua").read_text(encoding="utf-8-sig") + "\n" + source
+        source = (PROBES / "room_probe.lua").read_text(encoding="utf-8-sig") + "\n" + source
         literal += ", roomCheck=true"
         if cfg.get("designed") is True:
             literal += ", designed=true"
