@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3 to 0.4 · [2026-12-15](https://github.com/OldManYounger/KnoxDraft/commit/f23c118)
 
 ### Matching pieces and personal tags
 
@@ -17,9 +17,7 @@
 - Moved the export templates to [lua/](lua/) and disposable playtest observers to [lua/tests/](lua/tests/). Generated local and Workshop mods retain their existing paths. Setup protects the new source directories from dependency installs.
 - Expanded Git exclusions for local map sources, prefabs, custom tiles and brush settings. Updated the editor and setup guides, licensing links and tests for tile sets, search, tags, startup paths and observer packaging.
 
-## 2026-12-13 · [Editor update](https://github.com/OldManYounger/KnoxDraft/commit/b79fd56)
-
-Changes since the [initial Build 42 release](https://github.com/OldManYounger/KnoxDraft/commit/b8b8a0a).
+## 0.2 to 0.3 · [2026-12-13](https://github.com/OldManYounger/KnoxDraft/commit/b79fd56)
 
 ### Container loot
 
@@ -51,6 +49,8 @@ Changes since the [initial Build 42 release](https://github.com/OldManYounger/Kn
 - Updated the README, development disclosure and guides for editing, building, forests and vanilla copies.
 - Expanded unit and browser coverage for project recovery, rooms, door placement, loot matching, tree previews and procedural editing. Added native export and source-integrity checks, plus an isolated procedural forest playtest.
 
-## Initial release · 2026-12-13
+## 0.1 to 0.2 · [2026-12-13](https://github.com/OldManYounger/KnoxDraft/commit/b8b8a0a)
+
+### Initial public release
 
 - Published KnoxDraft for Project Zomboid Build 42 under MPL 2.0. Proprietary game assets are excluded and remain in the user's installation.
