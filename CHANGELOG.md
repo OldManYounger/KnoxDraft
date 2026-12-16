@@ -1,5 +1,41 @@
 # Changelog
 
+<!-- Keep the newest version first. Start each release with upgrade steps for existing Git and ZIP installations. -->
+
+## 0.5 to 0.6 · [2026-12-16](https://github.com/OldManYounger/KnoxDraft/commit/ab2de6d)
+
+### How to update
+
+1. Save your work and close KnoxDraft. Back up the `projects` folder in your working folder, including `projects/preferences` for your personal library.
+2. **Git users** can run `git pull --ff-only` on `main` in the KnoxDraft folder. **ZIP users** should extract the [latest ZIP](https://github.com/OldManYounger/KnoxDraft/archive/refs/heads/main.zip) into a new writable folder. Keep the old folder if it contains your projects or tools.
+3. Run **Launch KnoxDraft Desktop.cmd** or **Launch KnoxDraft.cmd** from the updated folder once to rebuild the launcher. If setup opens, select your existing dependencies folder and the working folder **containing** `projects`. Update any shortcuts that still point to the old installation.
+4. If you're upgrading from 0.4 or earlier, open each mode you used with your original working folder and browser profile to [bring over your library](docs/desktop.md#upgrading-a-personal-library).
+
+To restore procedural basements in a previously exported map, reopen the saved project, rebuild the complete mod and test it in a **fresh Solo world**. The native cell ZIP alone omits procedural basement registration.
+
+### Tile sampling
+
+- Select a layer, press **I** or choose **Sample layer**, then click a square. You can now pick the floor beneath furniture without hiding anything. An empty or hidden layer leaves your tile selection unchanged and shows a short message. Visible locked layers can still be sampled.
+- **Alt + click** keeps the original behavior. It samples the top visible tile on the current floor and switches to that tile's layer.
+
+### Custom basements and floor openings
+
+- Use **Buildings → Build** to add [one or two underground levels](docs/buildings.md#add-a-basement) on new or imported maps. Choose a room type, pick which side the first staircase uses and preview each level. Save the design as a prefab to reuse it.
+- Select an interior of at least 5 × 5 tiles and choose **Basements only** to add a cellar under an existing house. KnoxDraft keeps the rooms above and cuts the openings for the stairs.
+- Use **Buildings → Floor openings** to cut a stairwell by hand or fill an opening with a chosen floor material. Undo and redo include the affected floor tiles and details.
+
+### Procedural basements and vanilla imports
+
+- Draw a [procedural basement zone](docs/zone-properties.md#create-a-procedural-basement) on floor 0. Choose north or west stairs, click the top step in the preview or use **Suggest stairs**. The editor counts compatible layouts from your game installation and previews the space needed for an optional entrance style.
+- Press **Z** and filter by **Basement** to see footprints and stairs, including older vanilla markers. Move, resize, edit or remove zones. Placement checks flag conflicting zones, unsuitable stairs and player spawns over openings. A fixed cellar takes priority over an overlapping vanilla marker.
+- Fixed an issue that could cause procedural basements to disappear when exporting a vanilla cell. Local and Workshop mods now register compatible sites and entrances for each map, including your edits and deletions. The game can choose a different interior in a new world even with the same seed. Choose a fixed basement when the exact layout matters.
+
+### Documentation and verification
+
+- Updated the in-app controls, editor guides and README. The Windows launcher and local diagnostics now report version 0.6.
+- Verified custom and procedural basements, stair openings, a cellar under a vanilla house and save/reload in Project Zomboid 42.23.0 Solo. Multiplayer and dedicated servers remain untested.
+- Added automated checks for stacked tile sampling, basement placement, native cell data, matching local and Workshop exports, and unchanged vanilla source files.
+
 ## 0.4 to 0.5 · [2026-12-15](https://github.com/OldManYounger/KnoxDraft/commit/f5495b5)
 
 ### Updating and opening the editor
