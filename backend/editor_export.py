@@ -27,7 +27,7 @@ from reference import worlded
 CREDIT = ("Thanks to The Indie Stone for creating Project Zomboid (https://projectzomboid.com/), "
           "which made this possible. This is an unofficial fan production for non-commercial "
           "purposes made under the Indie Stone Terms https://projectzomboid.com/blog/support/terms-conditions/")
-_COMPILER = Lock()  # The portable WorldEd installation has shared settings.
+_COMPILER = Lock()  # Serialize CPU-intensive native builds.
 
 
 def _cells(doc):
@@ -53,12 +53,9 @@ def _source(doc, folder):
     ET.SubElement(export, "ZombieSpawnMap", path=(folder/"zombies.bmp").as_posix())
     defs=GAME/"media/tile_definitions"
     if doc.get("dependencies"):
-        from atlas import definitions
+        from atlas import copy_definitions
         defs=Path(shutil.copytree(defs,folder/"definitions"))
-        for dep in doc["dependencies"]:
-            for file in definitions(dep):
-                ensure(not (defs/file.name).exists(), "Duplicate tile definition file "+file.name)
-                shutil.copyfile(file,defs/file.name)
+        copy_definitions(doc["dependencies"], defs)
     ET.SubElement(export, "TileDefFolder", path=defs.as_posix())
     ET.SubElement(export, "worldOrigin", origin=f"{ox},{oy}")
     ET.SubElement(export, "numberOfThreads", count="1")
@@ -73,15 +70,12 @@ def _source(doc, folder):
 
 
 def _compile(pzw, count):
-    ensure(sha256(worlded.CLI.read_bytes()).hexdigest() == worlded.CLI_SHA256,
-           "WorldEd executable differs from the pinned release. Check backend/setup_tools.py.")
     log = pzw.with_suffix(".log")
-    with _COMPILER, log.open("xb") as output:
-        worlded.configure(GAME)
+    with _COMPILER, log.open("xb") as output, worlded.private_compiler(GAME) as (exe, env):
         try:
             result = subprocess.run(
-                [str(worlded.CLI), "--generate-map=" + pzw.as_posix()],
-                cwd=worlded.CLI.parent, stdout=output, stderr=subprocess.STDOUT,
+                [str(exe), "--generate-map=" + pzw.as_posix()],
+                cwd=exe.parent, env=env, stdout=output, stderr=subprocess.STDOUT,
                 timeout=120 + 20*count,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired as exc:
@@ -267,7 +261,7 @@ def _package_path(path):
     return path
 
 
-def _package(doc, folder, summary, foliage):
+def _package(doc, folder, summary, foliage, proof):
     mod_id, name = doc["id"], doc["name"]
     title = name if name.lower().endswith(", ky") else name + ", KY"
     if (GAME/"media/maps"/title).exists():
@@ -371,6 +365,9 @@ def _package(doc, folder, summary, foliage):
     ensure(hashes == _digests(workshop_mod), "Local and Workshop mods differ.")
     _archive(item, folder/"Workshop.zip")
     _write(folder/"checks.json", json.dumps(dict(summary=summary, sha256=hashes), indent=2))
+    if proof is not None:
+        # Retain trusted evidence outside the user-writable output directory.
+        proof.update(id=mod_id, map=title, sha256=hashes.copy())
 
 
 def _folder(folder):
@@ -380,7 +377,7 @@ def _folder(folder):
     return folder
 
 
-def build(project, folder: Path, progress) -> dict:
+def build(project, folder: Path, progress, *, proof=None) -> dict:
     """Use a fresh directory for every export. Failed jobs retain sources and logs."""
     folder = _folder(folder)
     ensure(not any(folder.iterdir()), "Choose an empty build folder.")
@@ -399,7 +396,7 @@ def build(project, folder: Path, progress) -> dict:
         progress(f"{matches}/{len(audit)*3} native files identical to source")
         _archive(folder/"lots",folder/"native.zip")
         progress("Verified full cell archive. Packaging the separate playable copy.")
-        _package(project,folder,summary,foliage)
+        _package(project,folder,summary,foliage,proof)
         verify_source(project)
         progress("Verified installed source hashes after export")
         return summary
@@ -417,22 +414,34 @@ def build(project, folder: Path, progress) -> dict:
     summary = dict(cells=count, squares=squares, tiles=len(tiles), rooms=len(project["rooms"]))
     progress("Packaging and verifying the local mod and private Workshop item")
     from map_features import foliage_masks
-    _package(project, folder, summary, foliage_masks(project))
+    _package(project, folder, summary, foliage_masks(project),proof)
     progress(f"Verified both archives in {time.monotonic()-start:.1f} seconds")
     return summary
 
 
-def launch(folder: Path, mod_id: str) -> dict:
+def confirm_launch(mod_id: str, *, reusable=False) -> bool:
+    """A browser request alone cannot approve starting an external game."""
+    import ctypes
+    scope = ("the previously staged offline sample profile" if reusable
+             else "a fresh offline profile")
+    prompt = (f"Start Project Zomboid with {mod_id}?\n\n"
+              f"The game will use {scope} and load this map's scripts. "
+              "Your normal game saves stay separate.")
+    # OK / Cancel, default Cancel. A missing desktop or failed prompt denies launch.
+    return ctypes.windll.user32.MessageBoxW(None, prompt, "KnoxDraft · Confirm playtest", 0x10131) == 1
+
+
+def launch(folder: Path, mod_id: str, proof: dict) -> dict:
     """Start a separate, user-playable game profile without a validation probe."""
     folder = _folder(folder)
     text(mod_id, r"[A-Za-z][A-Za-z0-9_\-]{0,62}", "mod ID")
-    report = json.loads((folder/"checks.json").read_text(encoding="utf-8"))
+    ensure(proof and proof["id"] == mod_id, "Export this map again before launching.")
     mod = _package_path(folder/"local"/mod_id)
-    hashes = report["sha256"]
-    ensure(report["summary"]["id"] == mod_id and "42/mod.info" in hashes
+    hashes = proof["sha256"]
+    ensure("42/mod.info" in hashes
            and _digests(mod) == hashes, "The mod changed after export. Build it again.")
     game = GAME/"ProjectZomboid64.exe"
-    ensure(game.is_file(), f"Project Zomboid was not found at {game}")
+    ensure(game.is_file() and game.resolve()==game, "Verify the selected Project Zomboid installation.")
     ensure("\nrequire=" not in (mod/"42/mod.info").read_text(encoding="utf8"),
            "This isolated offline profile has no external mods. Export the ZIP and load its dependencies separately.")
     root = ROOT/"test-environment"
@@ -452,4 +461,4 @@ def launch(folder: Path, mod_id: str) -> dict:
     with (profile/"launcher.log").open("xb") as output:
         proc = subprocess.Popen([str(game), f"-cachedir={profile}", "-nosteam", "-modfolders", "mods"],
                                 cwd=GAME, stdout=output, stderr=subprocess.STDOUT)
-    return dict(pid=proc.pid, path=str(profile), map=report["summary"]["map"])
+    return dict(pid=proc.pid, path=str(profile), map=proof["map"])

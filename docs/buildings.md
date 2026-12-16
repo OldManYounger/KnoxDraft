@@ -29,11 +29,11 @@ Select a single straight exterior wall tile with **V**. Open **Buildings → Ope
 
 1. Select the finished building and open **Buildings → Prefabs**.
 2. Enter a name and choose **Save selection**. The snapshot includes painted layers across all levels, ground openings and completely enclosed room rectangles. If the selection ends at a room's east or south edge, the outside wall strips are included automatically.
-3. Select another location, choose the saved design under **Reusable building** and click **Place building**. **Download** writes a portable `.prefab.json` file. Use **Import** to add that file in a different browser or on another editor port.
+3. Select another location, choose the saved design under **Reusable building** and click **Place building**. **Download** writes a portable `.prefab.json` file. Use **Import** to add that file on another PC or in a different working folder.
 
 A selection can include landscaping. [Procedural forest markers](forests.md#choose-how-trees-grow) keep their biome when placed with a prefab. Make sure the new site has suitable grass for them.
 
-The library lives in this browser's local storage for the editor address. Download important prefabs before clearing browser data. Prefabs can cover up to 128 × 128 squares, 100,000 painted tiles and 512 rooms. Uploaded JSON files can be up to 4 MiB. A prefab records the layout and sprite IDs. Install matching custom artwork separately. World metadata, gameplay zones, road areas and the original spawn remain with the project.
+Desktop and browser share the library in `projects/preferences/prefabs.json` in the working folder. [Bring forward designs saved before 0.5](desktop.md#upgrading-a-personal-library). Prefabs can cover up to 128 × 128 squares, 100,000 painted tiles and 512 rooms. Uploaded JSON files can be up to 4 MiB. A prefab records the layout and sprite IDs. Install matching custom artwork separately. World metadata, gameplay zones, road areas and the original spawn remain with the project.
 
 ## Review rooms and export
 

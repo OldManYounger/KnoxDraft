@@ -2,16 +2,16 @@
 import {tileSets,parseTags} from "./tile_sets.js"
 import {splitTile,suggestLayer} from "./assets.js"
 import {layerName} from "./model.js"
+import {savedPreference,savePreference} from "./storage.js"
 
 const $=q=>document.querySelector(q)
-const storageKey="knoxdraft.tileTags.v1"
 const layout=matchMedia("(max-height:650px)")
 const order=["Walls & corners","Doorways","Window openings","Arches","Low walls & fences",
   "Wide windows","Window shapes","Gables","Shallow gables","30° gables"]
 
 export function installMatches({s,catalog,byId,data,tex,choose,library,actions,modal,btn,ico,pic,escape:esc,option,notice}){
   const sets=tileSets(catalog,byId,data)
-  try{sets.setTags(Object.entries(JSON.parse(localStorage.getItem(storageKey)||"{}")))}
+  try{sets.setTags(Object.entries(savedPreference("tags")))}
   catch{sets.setTags([]);notice("Could not read local tile tags.",true)}
   const panel=$("#matches"),toggle=$("#match-toggle"),body=$("#match-body"),family=$("#match-family")
   const part=$("#match-part"),grid=$("#match-grid"),lock=$("#match-lock"),expand=$("#match-expand")
@@ -207,7 +207,7 @@ export function installMatches({s,catalog,byId,data,tex,choose,library,actions,m
     const id=s.tile
     modal("Tile tags",'<p>'+esc(id)+'</p><form id="tag-form"><label>Tags, separated by commas'+
       '<input id="tag-input" placeholder="Corner shop, Red brick" autocomplete="off"></label></form>'+
-      '<div id="tag-choices"></div><p>Use the same tag on several tiles to group them. Search with <b>#</b> followed by the tag name. Tags stay in this local profile.</p>',
+      '<div id="tag-choices"></div><p>Use the same tag on several tiles to group them. Search with <b>#</b> followed by the tag name. Tags stay in this working folder.</p>',
       btn("close","Cancel",null,"button")+'<button class="primary" form="tag-form">Save tags</button>')
     const input=$("#tag-input"),form=$("#tag-form"),choices=$("#tag-choices")
     input.value=(sets.tagged.get(id)||[]).join(", ")
@@ -231,18 +231,25 @@ export function installMatches({s,catalog,byId,data,tex,choose,library,actions,m
     }
     input.oninput()
     input.focus()
-    form.onsubmit=e=>{
+    form.onsubmit=async e=>{
       e.preventDefault()
+      const submit=$('[form="tag-form"]')
+      if(submit.disabled)return
+      submit.disabled=true
       try{
-        const tags=parseTags(input.value),next=new Map(sets.tagged)
+        const tags=parseTags(input.value),next=new Map(Object.entries(savedPreference("tags")))
         if(tags.length)next.set(id,tags)
         else next.delete(id)
-        localStorage.setItem(storageKey,JSON.stringify(Object.fromEntries(next)))
+        await savePreference("tags",Object.fromEntries(next))
         sets.setTags(next)
-        actions.close()
+        if(form.isConnected)actions.close()
         library()
         sync(true)
-      }catch(error){$("#problem").textContent=error.message}
+      }catch(error){
+        submit.disabled=false
+        if(form.isConnected)$("#problem").textContent=error.message
+        else notice(error.message,true)
+      }
     }
   }
   return {sync,icons,manual,tagged:sets.tagged}

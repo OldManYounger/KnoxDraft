@@ -4,7 +4,7 @@ const assert=require("node:assert/strict")
 const path=require("node:path")
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 const [url,root,native]=process.argv.slice(2)
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 assert.equal(path.dirname(root),path.resolve(__dirname,"../build/loot-tests"))
 
 async function run(){

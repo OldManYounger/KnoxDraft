@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
+import {api,connect} from "./session.js"
+import {installStorage,savePreference} from "./storage.js"
 import {icons} from "./icons.js"
 import {World,LAYERS,clamp,rect,points,line,layerName,newWorld} from "./model.js"
 import {Textures,createIndex,picks,suggestLayer} from "./assets.js"
@@ -17,7 +19,6 @@ import {forestBiomes} from "./foliage.js"
 
 const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)]
 const canvas=$("#scene"), mini=$("#mini"), dialog=$("#dialog"), menu=$("#menu")
-const token=$('meta[name="mapper"]').content
 const escape=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
 const ico=name=>'<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">'+icons[name].map(([tag,props])=>
   "<"+tag+" "+Object.entries(props).map(([k,v])=>k+'="'+v+'"').join(" ")+"/>").join("")+"</svg>"
@@ -36,12 +37,6 @@ const actions={}
 let orientation=()=>{},author=()=>{},zones,forest,loot,matches
 for(const e of $$("[data-icon]"))e.outerHTML=ico(e.dataset.icon)
 
-async function api(path,data,binary=false,keepalive=false){
-  const response=await fetch("/api/"+path,data===undefined?{}:{
-    method:"POST",keepalive,headers:{"X-Mapper":token},body:data instanceof Blob?data:JSON.stringify(data)})
-  if(!response.ok)throw Error((await response.json()).error||"Request failed")
-  return binary?response.blob():response.json()
-}
 function notice(text,error=false){
   const el=$("#notice")
   el.textContent=text;el.hidden=false
@@ -302,9 +297,8 @@ $("#upload").onchange=async e=>{
 
 // Tile library. Only request thumbnail pages visible in the scrolling panel.
 const categories=["Quick picks","All tiles","Favorites","Recent","Tagged"]
-const stored=key=>{try{return JSON.parse(localStorage.getItem(key))||[]}catch{return []}}
-const favorites=new Set(stored("favorites"))
-let recent=stored("recent"), results=[], shown=0, iconFrame
+const favorites=new Set()
+let recent=[], results=[], shown=0, iconFrame
 const visiblePics=new Set()
 const observer=new IntersectionObserver(entries=>{
   for(const e of entries){
@@ -393,7 +387,7 @@ for(const id of ["favorites","recent"])actions[id]=()=>{
 }
 actions.star=()=>{
   if(favorites.has(s.tile))favorites.delete(s.tile);else favorites.add(s.tile)
-  localStorage.setItem("favorites",JSON.stringify([...favorites]))
+  savePreference("favorites",[...favorites]).catch(fail)
   library();inspector()
 }
 function choose(id,layer=suggestLayer(id,catalog),sample=null){
@@ -402,7 +396,7 @@ function choose(id,layer=suggestLayer(id,catalog),sample=null){
   s.sampleBiome=sample&&treeMarker(id)?s.world.treeBiome(s.floor+"_"+layer,...sample):undefined
   s.tile=id;s.layer=layer
   recent=[id,...recent.filter(v=>v!==id)].slice(0,48)
-  localStorage.setItem("recent",JSON.stringify(recent))
+  savePreference("recent",recent).catch(fail)
   for(const el of $$(".tile"))el.classList.toggle("chosen",el.dataset.id===id)
   if(!["line","rect","fill","brush"].includes(s.tool))setTool("brush")
   refresh()
@@ -757,6 +751,7 @@ for(const mode of ["check","test","export"])actions[mode]=async()=>{
   const issues=await api("validate",doc)
   if(doc!==s.world.doc||rev!==s.world.revision)return
   const errors=issues.filter(i=>i.level==="error").length
+  const needsApproval=mode!=="check"&&!errors&&doc.dependencies?.length
   $("#status").textContent=errors?errors+(errors===1?" error":" errors"):issues.length?issues.length+(issues.length===1?" warning":" warnings"):"Valid"
   const report=issues.length?'<div class="log">'+issues.map((i,n)=>'<div class="'+(i.level==="error"?"error":"warn")+'">'+
     escape(i.message)+(i.pos?'<button data-jump="'+n+'">Go to tile</button>':'')+'</div>').join("")+'</div>':'<p class="good">All project checks passed.</p>'
@@ -767,19 +762,26 @@ for(const mode of ["check","test","export"])actions[mode]=async()=>{
     prop("Spawn",s.world.absolute(...doc.spawn).join(", ")+" · Floor "+doc.spawn[2])+prop("Rooms",doc.rooms.length)+
     (s.world.proceduralCount?prop("Procedural markers",s.world.proceduralCount.toLocaleString()):"")+
     '<h3>Validation</h3>'+report+(mode==="test"?'<p>Build the mod first. You can then launch a separate offline game profile for a new save.</p>':
-    mode==="export"?'<p>The build includes a local mod and a private Workshop package. Nothing is uploaded.</p>':""),
+    mode==="export"?'<p>The build includes a local mod and a private Workshop package. Nothing is uploaded.</p>':"")+
+    (needsApproval?'<label class="require"><input type="checkbox" id="trust-providers">I trust the listed Workshop items and approve using their definitions in this build.</label>':""),
     (mode==="export"?btn("editable","Editable ZIP","FileArchive","button"):"")+
     (job?btn("results","Last build",null,"button"):"")+
     (mode==="check"||errors?btn("close","Close",null,"button"):btn("build",mode==="test"?"Build for playtest":"Build mod","Boxes","primary")))
   for(const b of $$("[data-jump]"))b.onclick=()=>go(...issues[b.dataset.jump].pos)
+  if(needsApproval){
+    const approval=$("#trust-providers"),build=$('[data-action="build"]')
+    build.disabled=true
+    approval.onchange=()=>{build.disabled=!approval.checked||doc!==s.world.doc||rev!==s.world.revision}
+  }
 }
 actions.build=async()=>{
   if(job?.working)return actions.results()
   const w=s.world,rev=w.revision,source=current
   const b=$('[data-action="build"]')
+  if(!b||b.disabled||(w.doc.dependencies?.length&&!$("#trust-providers")?.checked))return
   b.disabled=true
   try{
-    const {key}=await api("build",w.doc)
+    const {key}=await api(w.doc.dependencies?.length?"build?providers=reviewed":"build",w.doc)
     job={key,source,rev,working:true}
     if(dialog.open&&b.isConnected)actions.results()
     poll(job)
@@ -808,8 +810,8 @@ function displayJob(){
     }
     const stale=job.source!==current||job.rev!==s.world.revision
     if(stale)body+='<p class="warn">This build is an earlier snapshot. Build again to include your current project.</p>'
-    buttons='<a class="button" href="/api/file?key='+job.key+'" download>Local ZIP</a>'+
-      '<a class="button" href="/api/file?key='+job.key+'&amp;workshop=1" download>Workshop ZIP</a>'
+    buttons='<a class="button" href="#" data-package="local">Local ZIP</a>'+
+      '<a class="button" href="#" data-package="Workshop">Workshop ZIP</a>'
     if(info.vehicleDistributions)body+=prop("Custom vehicle distributions",info.vehicleDistributions)
     if(info.native){
       if(info.companions?.editedZones){
@@ -827,7 +829,7 @@ function displayJob(){
         body+='<div id="room-changes">'+prop("Buildings",added+" added · "+updated+" updated · "+removed+" removed")+'</div>'
         if(added+updated+removed)body+='<p>Both playable ZIPs include a Lua room update. Start a new save for these changes.</p>'
       }
-      buttons='<a class="button" href="/api/file?key='+job.key+'&amp;native=1" download>Native ZIP</a>'+buttons
+      buttons='<a class="button" href="#" data-package="native">Native ZIP</a>'+buttons
     }
     if(r.launched)body+='<p class="good">Started Project Zomboid in a separate offline profile.</p><p>Start a new solo game and choose '+escape(info.map)+'.</p><small>'+escape(r.launched.path)+'</small>'
     else if(!stale){
@@ -836,6 +838,13 @@ function displayJob(){
     }
   }else body+='<p class="error">'+escape(r?.error||"Build failed.")+'</p>'
   modal(job.working?"Building map":info?"Build verified":"Build failed",'<section id="job">'+body+'</section>',buttons)
+  const key=job.key
+  for(const link of dialog.querySelectorAll("a[data-package]"))link.onclick=async event=>{
+    event.preventDefault()
+    const name=link.dataset.package
+    try{download(await api("file?key="+key+"&"+name.toLowerCase()+"=1",undefined,true),name+".zip")}
+    catch(err){fail(err)}
+  }
 }
 actions.results=()=>{
   if(!job)throw Error("No builds in this session.")
@@ -856,7 +865,9 @@ actions.launch=async el=>{
   const selected=job
   el.disabled=true
   try{
-    selected.data.launched=await api("launch?key="+selected.key,{})
+    const result=await api("launch?key="+selected.key,{})
+    if(result.cancelled)return
+    selected.data.launched=result
     if(selected===job&&dialog.open&&el.isConnected)displayJob()
   }finally{el.disabled=false}
 }
@@ -868,7 +879,7 @@ const menus={
     ["modsettings","Mod details & dependencies…"],["custom","Add custom tileset…"]],
   File:[["new","New project"],["projects","Open project","Ctrl+O"],["starter","Open Alder Rest"],["atlas","Import vanilla cells…"],["import","Import project or map…"],null,
     ["save","Save","Ctrl+S"],["duplicate","Save a copy…"],["backup","Download .zmap"],["editable","Export editable ZIP"],null,
-    ["settings","Project settings…"],["check","Validate"],["export","Export mod…"],["results","Last build"]],
+    ["settings","Project settings…"],["check","Validate"],["export","Export mod…"],["results","Last build"],["storage","Privacy and storage…"]],
   Edit:[["undo","Undo","Ctrl+Z"],["redo","Redo","Ctrl+Y"],null,["cutTiles","Cut layer area","Ctrl+X"],["copy","Copy layer area","Ctrl+C"],
     ["paste","Paste","Ctrl+V"],["delete","Erase area","Del"],["clear","Deselect","Esc"],null,["objects","Map objects…"]],
   View:[["iso","Isometric"],["plan","Top-down"],["grid","Tile grid","G"],["cut","Cutaway","C"],["labels","Map markers"],["single","Isolate floor"],null,
@@ -944,7 +955,11 @@ window.addEventListener("keyup",e=>{if(e.key===" ")endPan()})
 window.addEventListener("blur",()=>{endPan();if(drag)cancelDrag()})
 
 async function start(){
-  const [data,assets,sets]=await Promise.all([api("startup"),api("catalog"),api("tile-sets").catch(()=>null)])
+  const migrationNotice=await connect()
+  const [data,assets,sets,prefs]=await Promise.all([api("startup"),api("catalog"),api("tile-sets").catch(()=>null),api("preferences")])
+  prefs.migrationNotice=migrationNotice
+  for(const id of prefs.favorites)favorites.add(id)
+  recent=prefs.recent
   if(data.layers.join()!==LAYERS.join())throw Error("Mismatched layer definitions.")
   s.roomTypes=data.roomTypes
   catalog=assets
@@ -955,6 +970,7 @@ async function start(){
   orientation=installTransforms({s,tex,catalog,choose,notice})
   const context={s,view,tex,catalog,actions,modal,notice,refresh,transaction,setTool,btn,escape,prop,api,fail,
     go,option,field,number,openDoc,replaceFrom,save}
+  installStorage({...context,download},prefs)
   installBuildings(context)
   installRooms({...context,ico})
   zones=installZoneTool({...context,canvas})
@@ -971,7 +987,8 @@ async function start(){
   else openDoc(data.project)
   $("#loading").hidden=true
   window.mapper={state:s,view}
-  if(data.skipped)notice("An unreadable project file was skipped. The original is unchanged.",true)
+  if(migrationNotice)notice(migrationNotice,true)
+  else if(data.skipped)notice("An unreadable project file was skipped. The original is unchanged.",true)
   else if(data.recovery)notice("Opened a recovery copy. Your manual save is still in File → Open project.")
   else if(data.draftAvailable)notice("Recovery available · File → Open project")
 }

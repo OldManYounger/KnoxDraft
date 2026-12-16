@@ -185,6 +185,9 @@ internal sealed class SetupWindow : Form {
         needTiles = !Directory.Exists(Path.Combine(root,"Tiles"));
         needCli = !File.Exists(Path.Combine(root,"PZMappingTools/bin/PZWorldEd_cli.exe"));
         needRuntime = !PortablePython.Available(Selection.Runtime());
+        if (needRuntime && (File.Exists(Selection.Runtime()) || Directory.Exists(Selection.Runtime())))
+            throw new IOException("The private runtime failed verification. Select a new empty dependencies folder. " +
+                                  "Your maps and old files will be left in place.");
         Page("Review dependencies",true);
         Note("Install only in the chosen locations. Setup verifies package hashes and reuses existing components. Downloads are optional and off by default.");
         Note("Mapping resources",true);
@@ -203,7 +206,7 @@ internal sealed class SetupWindow : Form {
             Row("Packages folder",python);
             Wide(pyDownload);
             Note("Offline setup needs both the Python 3.14.11 embedded ZIP and the Pillow 13.0.0 Windows x64 wheel. No system Python or global packages will be changed.");
-        } else Note("Reuse the existing runtime without installing Python system-wide.");
+        } else Note("The existing runtime matched its verified file list. Python remains private to this app.");
         Note("Working files  ·  " + Selection.data);
         Note("Only use tools and runtimes you trust. No automatic updates or Workshop uploads. You can run Setup KnoxDraft.cmd again to change folders.");
         body.AutoScrollPosition = Point.Empty;

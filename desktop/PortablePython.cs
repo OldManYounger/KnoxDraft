@@ -2,10 +2,12 @@
 // The Windows setup owns a private CPython and Pillow runtime. Never invoke a
 // system interpreter, pip, or an executable supplied in an unchecked archive.
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 
 internal static class PortablePython {
@@ -41,30 +43,87 @@ internal static class PortablePython {
         return full.Length == root.Length ? full : full.TrimEnd('\\');
     }
 
+    // Sorted SHA-256 inventory of both verified archive contents plus versions.json.
+    // Recompute from pinned packages using desktop/package_hashes.py for an upgrade.
+    private const string RuntimeHash = "e166a823d8e041d423f311f5ef9335e43713ed4d3edb411e2932164b359bd115";
+
+    private static string ExpectedHash(string root) {
+        if (String.Equals(root, Launcher.Bundled, StringComparison.OrdinalIgnoreCase)) {
+            var seal = new FileInfo(Local(Path.Combine(Launcher.Cache, "runtime.seal")));
+            if (seal.Exists && seal.Length <= 4096) {
+                try {
+                    string value = Encoding.ASCII.GetString(ProtectedData.Unprotect(File.ReadAllBytes(seal.FullName),
+                        null, DataProtectionScope.CurrentUser));
+                    if (Regex.IsMatch(value, "^runtime:[a-f0-9]{64}$")) return value.Substring(8);
+                } catch (CryptographicException) { }
+            }
+            throw new IOException("Rebuild the developer bundle with desktop/build.py or select the official runtime.");
+        }
+        return RuntimeHash;
+    }
+
+    // Open without write or delete sharing. Keep the verified files locked until
+    // this interpreter exits, including modules Python imports later in the session.
+    private sealed class RuntimeFiles : IDisposable {
+        readonly List<FileStream> files = new List<FileStream>();
+        readonly SortedDictionary<string,string> hashes = new SortedDictionary<string,string>(StringComparer.Ordinal);
+        long remaining = 96L * 1024 * 1024;
+        int entries = 1024;
+
+        private static string Hex(byte[] digest) {
+            return BitConverter.ToString(digest).Replace("-", "").ToLowerInvariant();
+        }
+
+        public void Verify(string root, string expected) {
+            using (var sha = new SHA256CryptoServiceProvider()) {
+                Visit(root, new DirectoryInfo(root), sha);
+                var manifest = new StringBuilder();
+                foreach (var entry in hashes)
+                    manifest.Append(entry.Value).Append("  ").Append(entry.Key).Append('\n');
+                if (Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(manifest.ToString()))) != expected)
+                    throw new IOException("Private Python or Pillow files differ from the verified package. " +
+                                          "Choose an empty dependencies folder or rebuild the developer bundle.");
+            }
+        }
+
+        private void Visit(string root, DirectoryInfo dir, HashAlgorithm sha) {
+            foreach (var item in dir.EnumerateFileSystemInfos()) {
+                if (--entries < 0 || (item.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Unexpected files or links in the private runtime.");
+                if (item is DirectoryInfo) {
+                    Visit(root, (DirectoryInfo)item, sha);
+                    continue;
+                }
+                var stream = new FileStream(item.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+                files.Add(stream);
+                remaining -= stream.Length;
+                if (remaining < 0) throw new IOException("Private runtime exceeds the expected size.");
+                string name = item.FullName.Substring(root.Length + 1).Replace('\\', '/');
+                hashes.Add(name, Hex(sha.ComputeHash(stream)));
+            }
+        }
+
+        public void Dispose() {
+            foreach (var file in files) file.Dispose();
+        }
+    }
+
+    internal static IDisposable OpenVerified(string runtime) {
+        string root = Local(runtime);
+        if (!Directory.Exists(root)) throw new IOException("The private Python runtime is missing.");
+        var files = new RuntimeFiles();
+        try {
+            files.Verify(root, ExpectedHash(root));
+            return files;
+        } catch {
+            files.Dispose();
+            throw;
+        }
+    }
+
     public static bool Available(string runtime) {
         try {
-            string root = Local(runtime);
-            if (!Directory.Exists(root)) return false;
-            string tag = File.Exists(Path.Combine(root, "python314.dll")) ? "314" : "312";
-            string python = "python" + tag;
-            string dlls = tag == "314" ? "" : "DLLs/";
-            string suffix = ".cp" + tag + "-win_amd64.pyd";
-            foreach (string name in new[] {
-                "python.exe", "pythonw.exe", "python3.dll", python + ".dll", python + ".zip",
-                python + "._pth", "LICENSE.txt", "versions.json", dlls + "_ctypes.pyd", dlls + "_ssl.pyd",
-                "PIL/__init__.py", "PIL/Image.py", "PIL/ImageDraw.py", "PIL/ImageFont.py",
-                "PIL/_imaging" + suffix, "PIL/_imagingft" + suffix
-            }) {
-                var file = new FileInfo(Local(Path.Combine(root, name)));
-                if (!file.Exists || file.Length == 0) return false;
-            }
-            // Keep imports isolated to this runtime, even if a ._pth was edited.
-            string paths = "";
-            foreach (string line in File.ReadAllLines(Path.Combine(root, python + "._pth"))) {
-                string value = line.Trim();
-                if (value.Length > 0 && !value.StartsWith("#")) paths += value + "\n";
-            }
-            return paths == python + ".zip\n" + (tag == "312" ? "DLLs\n" : "") + ".\n";
+            using (OpenVerified(runtime)) return true;
         } catch (IOException) { return false; }
           catch (UnauthorizedAccessException) { return false; }
           catch (ArgumentException) { return false; }

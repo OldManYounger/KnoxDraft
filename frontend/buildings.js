@@ -6,8 +6,8 @@ import {splitTile} from "./assets.js"
 import {doorTile} from "./doors.js"
 import {appendRooms,legacyRoom,portableRoom,roomField,wireRoomField} from "./rooms.js"
 import {forestBiomes,proceduralMarker} from "./foliage.js"
+import {loadPrefabs,savePreference} from "./storage.js"
 
-const storageKey="KnoxDraft.prefabs.v1"
 const maxPlanTiles=100000
 const floors={oak:"floors_interior_tilesandwood_01_45",carpet:"floors_interior_carpet_01_0",slab:"floors_exterior_tilesandstone_01_0"}
 const roofs={slate:"roofs_03_55",brick:"roofs_03_23",none:null}
@@ -401,20 +401,6 @@ function preview(canvas,p,z,catalog){
   ctx.restore()
 }
 
-function savedPlans(){
-  // Keep the earlier library readable until the first save in KnoxDraft.
-  const raw=localStorage.getItem(storageKey)??localStorage.getItem("ZomboidMapper.prefabs.v1")
-  if(!raw)return []
-  const plans=JSON.parse(raw)
-  need(Array.isArray(plans),"The prefab library cannot be read.")
-  return plans.map(checkPlan)
-}
-
-function savePlans(plans){
-  try{localStorage.setItem(storageKey,JSON.stringify(plans))}
-  catch{throw Error("Browser storage is full. Download a prefab and remove older entries.")}
-}
-
 const templates=[
   designBuilding({name:"Garden cottage"}),
   designBuilding({name:"Two-storey townhouse",width:10,height:8,split:true,walls:32,stories:2}),
@@ -536,14 +522,18 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
       }
     }
   }
-  actions.prefabs=()=>library()
-  function library(index=0){
-    const local=savedPlans()
+  actions.prefabs=async()=>{
+    page("prefabs",'<p id="loading-library">Loading saved prefabs…</p>')
+    const loading=$("#loading-library")
+    const plans=(await loadPrefabs()).map(checkPlan)
+    if(loading.isConnected&&$("#dialog").open)library(plans)
+  }
+  function library(local,index=0){
     const all=[...templates,...local]
     const fields='<section>'+select("library","Reusable building",all.map((p,i)=>[i,(i<templates.length?"":"Saved · ")+p.name]),index)+
       '<div class="b-tools">'+button("download","Download")+button("import","Import")+button("remove","Remove")+'</div>'+
       '<input type="file" accept=".json" id="b-file" hidden>'+
-      '<h3>Save selection</h3><p>Capture all painted layers, floor openings and fully enclosed rooms. Saved prefabs stay in this browser.</p>'+
+      '<h3>Save selection</h3><p>Capture all painted layers, floor openings and fully enclosed rooms. Saved prefabs stay in this working folder.</p>'+
       '<div class="row"><label>Name<input id="b-name" type="text" maxlength="60" placeholder="My cottage"></label></div>'+
       button("capture","Save selection")+'</section>'
     page("prefabs",'<div class="b-grid">'+fields+display+'</div>'+placement,controls)
@@ -551,12 +541,24 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
     wire(selected)
     const remove=get("remove")
     remove.disabled=index<templates.length
-    get("library").onchange=()=>library(+read("library"))
+    get("library").onchange=()=>library(local,+read("library"))
+    const update=async(plans,selectedIndex)=>{
+      const controls=["library","capture","remove","import"].map(get)
+      for(const el of controls)el.disabled=true
+      try{
+        await savePreference("prefabs",plans)
+        if(remove.isConnected&&$("#dialog").open)library(plans,selectedIndex)
+      }catch(err){
+        if(!remove.isConnected||!$("#dialog").open)return notice(err.message,true)
+        for(const el of controls)el.disabled=false
+        remove.disabled=index<templates.length
+        error(err)
+      }
+    }
     get("capture").onclick=()=>{
       try{
         const p=capturePlan(s.world,s.selection,read("name").trim())
-        savePlans([...local,p])
-        library(all.length)
+        update([...local,p],all.length)
       }catch(err){error(err)}
     }
     get("download").onclick=()=>{
@@ -574,7 +576,7 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
         need(file.size<=4*1024*1024,"Choose a prefab under 4 MiB.")
         const p=checkPlan(JSON.parse(await file.text()))
         if(!e.target.isConnected||!$("#dialog").open)return
-        savePlans([...local,p]);library(all.length)
+        update([...local,p],all.length)
       }catch(err){error(err)}
     }
     remove.onclick=()=>{
@@ -582,10 +584,7 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
         remove.textContent="Confirm"
         return
       }
-      try{
-        savePlans(local.filter((_,i)=>i!==index-templates.length))
-        library()
-      }catch(err){error(err)}
+      update(local.filter((_,i)=>i!==index-templates.length),0)
     }
   }
 

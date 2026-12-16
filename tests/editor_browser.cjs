@@ -6,7 +6,7 @@ const path=require("node:path")
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 const root=path.resolve(__dirname,"..","build/browser-tests")
 const url=process.env.MAPPER_TEST_URL
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 fs.mkdirSync(root,{recursive:true})
 
 async function test(){
@@ -125,9 +125,15 @@ async function test(){
     await page.setViewportSize({width:1536,height:920})
     await page.fill("#search","virginia pine")
     await tile("e_virginiapine_1_3")
+    // The working folder survives between runs. Always exercise adding a
+    // favorite, even if a previous run left this exact tile selected.
+    const starred=()=>page.locator('[data-action="star"].on').count()
+    if(await starred())await action("star")
+    assert.equal(await starred(),0)
     await action("star")
     await action("favorites")
-    assert.equal(await page.locator(".tile").count(),1)
+    assert.equal(await page.locator('.tile[data-id="e_virginiapine_1_3"]').count(),1)
+    assert.equal(await starred(),1)
     await action("favorites")
     await page.selectOption("#category","All tiles")
     assert.match(await page.locator("#tilecount").textContent(),/39,290/)

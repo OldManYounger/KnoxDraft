@@ -63,14 +63,8 @@ def check(doc):
     native="vanilla" in doc
     levels=range(-32,32) if native else range(-2,8)
     if native:
-        v=doc["vanilla"]
-        ensure(isinstance(v,dict) and v.get("origin")==doc["origin"] and v.get("size")==doc["size"]
-               and isinstance(v.get("hashes"),dict) and isinstance(v.get("stats"),dict)
-               and isinstance(v.get("patterns"),list) and isinstance(v.get("order"),dict)
-               and all(isinstance(t,str) for t in v["stats"].get("missing",[])),
-               "Invalid vanilla reference or changed bounds. Import again as a separate copy.")
-        ensure("roomVersion" not in v or (type(v["roomVersion"]) is int and v["roomVersion"] == 1),
-               "Unsupported native room references.")
+        from vanilla import check_metadata
+        check_metadata(doc)
 
     if "removedZones" in doc or "editedZones" in doc:
         from reference_zones import resolve
@@ -83,7 +77,8 @@ def check(doc):
     ensure(isinstance(doc.get("voids",{}),dict), "Invalid ground holes")
     for p,n in doc.get("voids",{}).items():
         match=COORD.fullmatch(p)
-        ensure(match and int(match[1])<w and int(match[2])<h and n==1 and p not in layers.get("0_Floor",{}),
+        ensure(match and int(match[1])<w and int(match[2])<h and type(n) is int and n==1
+               and isinstance(layers.get("0_Floor",{}),dict) and p not in layers.get("0_Floor",{}),
                "Invalid or painted ground hole")
     if set(doc)&{"gameplay","dependencies","publication"}:
         from map_features import check_features

@@ -9,7 +9,7 @@ const root=path.resolve(__dirname,"../build/rosewood-perf")
 const large=process.argv.includes("--large")
 const reportPath=path.join(root,large?"large.json":"performance.json")
 const url=process.env.MAPPER_TEST_URL
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 
 async function measure([action,frames]){
   const {view:v,state:s}=mapper,canvas=v.canvas,rect=canvas.getBoundingClientRect()
@@ -152,8 +152,9 @@ async function run(){
   const context=await chromium.launchPersistentContext(profile,{channel:"msedge",headless:false,viewport:null,
     args:["--app="+url,"--window-size="+size,"--disable-background-mode","--no-first-run","--no-default-browser-check"]})
   try{
-    const page=context.pages().find(p=>p.url().startsWith(url))||
-      await context.waitForEvent("page",{predicate:p=>p.url().startsWith(url),timeout:10000})
+    const origin=new URL(url).origin+"/"
+    const page=context.pages().find(p=>p.url().startsWith(origin))||
+      await context.waitForEvent("page",{predicate:p=>p.url().startsWith(origin),timeout:10000})
     const errors=[]
     page.on("pageerror",e=>errors.push(e.stack))
     page.on("response",r=>{if(r.status()>=400)errors.push(r.url())})

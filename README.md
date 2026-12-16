@@ -1,89 +1,145 @@
 # KnoxDraft
 
-KnoxDraft is a free, unofficial Windows map editor for Project Zomboid B42. The Indie Stone does not develop, sponsor or endorse this independent community project.
+KnoxDraft is a free, unofficial Windows map editor for Project Zomboid Build 42. Build a town from scratch or edit a copy of the vanilla map. You can furnish houses, paint forests and set up vehicle and zombie spawns, then export a playable mod without changing the original game files.
 
-Build tiles from scratch or import cells from the vanilla map. Draw rooms, furnish buildings, paint forests, configure vehicle and zombie spawns, and export a playable map mod. The original game files stay untouched.
+[First launch](#first-launch) · [Start editing](#start-editing) · [Privacy and distribution](#privacy-and-distribution) · [License](#license) · [Development](#development)
 
-Disclaimer: This tool was largely developed using AI (specifically GPT Astra 6.3). It is recommended to inspect the project prior to installation.
+The Indie Stone does not develop, sponsor or endorse this independent community project. Much of KnoxDraft was developed with AI assistance (GPT Astra 6.3). We recommend reviewing the source before installation.
 
 > Thanks to The Indie Stone for creating Project Zomboid ([https://projectzomboid.com/](https://projectzomboid.com/)), which made this possible. This is an unofficial fan production for non-commercial purposes made under the [Indie Stone Terms](https://projectzomboid.com/blog/support/terms-conditions/).
 
 ## First launch
 
-Extract the application into a writable local folder outside the game and Workshop. Use 64-bit Windows with .NET Framework 4.8, a licensed installation of Project Zomboid (tested on 42.22.2) and a browser. Desktop mode uses Microsoft Edge. Double-click **[Launch KnoxDraft Desktop.cmd](Launch%20KnoxDraft%20Desktop.cmd)** or **[Launch KnoxDraft.cmd](Launch%20KnoxDraft.cmd)** for the browser version. The first run builds the local Windows launcher, then opens setup. No administrator privileges or Steam credentials are required.
+You'll need 64-bit Windows, .NET Framework 4.8 and a licensed copy of Project Zomboid (tested on 42.22.2). Allow at least 650 MiB for installation, plus space for projects and exports.
 
-| Folder | What to select |
+Extract KnoxDraft to a writable local folder outside the game and Workshop directories. Then double-click one of the two launchers.
+
+- **[Launch KnoxDraft Desktop.cmd](Launch%20KnoxDraft%20Desktop.cmd)** opens a dedicated Microsoft Edge window.
+- **[Launch KnoxDraft.cmd](Launch%20KnoxDraft.cmd)** opens your default browser. Keep the command window open while you edit.
+
+On first use, either script builds the Windows launcher and opens the setup wizard. You won't need administrator privileges or Steam credentials.
+
+| Setup field | What to select |
 |---|---|
-| Game | The installed folder containing `ProjectZomboid64.exe` and `media`. The editor reads game resources. Only an explicit playtest launches the game. |
-| Workshop (optional) | Leave blank to skip subscriptions. To enable overlap checks and local mod dependencies, choose the `108600` content folder. |
-| Dependencies | A dedicated folder for the mapping suite, extracted tiles and private Python runtime. Existing users should choose their existing `tools` folder, the parent of `PZMappingTools` and `Tiles`. |
-| Working folder | Choose the parent of `projects`, `build` and `test-environment`. To reuse existing saves, select the folder that already contains `projects`. **Use the KnoxDraft folder for working files** stores them alongside this copy of the app. Changing folders does not move files. |
+| Game folder | The Project Zomboid installation containing `ProjectZomboid64.exe` and `media`. |
+| Workshop (optional) | The `108600` content folder if you want to check for overlapping maps or use installed mods as dependencies. Leave it blank to skip subscriptions. |
+| Dependencies | A dedicated folder for the mapping tools, tilesheets and private Python installation. To reuse an earlier installation, select the `tools` folder that contains `PZMappingTools` and `Tiles`. |
+| Working folder | The parent of `projects`, `build` and `test-environment`. Select the folder **containing** `projects` to reuse your maps, or choose **Use the KnoxDraft folder for working files** to save alongside the app. |
 
-Choose **Review setup**. Supply only missing components, check the paths and click **Apply and open**. Existing installations can reuse their packaged runtime. To change settings later, close the editor and run **[Setup KnoxDraft.cmd](Setup%20KnoxDraft.cmd)**. Local settings are stored in `mapper.local.json` beside the launcher scripts. Keep that file private.
-
-**Updating an existing copy** — Close KnoxDraft before updating. After pulling changes, run either `.cmd` launcher once to refresh the cached executable before using a pinned shortcut. If installing from a ZIP, extract it into a fresh folder and select your existing dependencies and working folder in setup.
+Click **Review setup** to see which packages are missing. Once you've supplied them and checked the folder paths, click **Apply and open**.
 
 ### Packages for a clean install
 
-- Provide `PZ_Mapping_Tools_build20261119d.zip` from the [Windows mapping suite release](https://github.com/Unjammer/PZ_Mapping_Tools/releases/tag/43.00B261119d) and a lawfully obtained `tilesheets_42.22.zip` matching the [recorded checksums](docs/checksums.md). Choose them individually. The installer does not download game artwork.
-- Select the pinned [WorldEd CLI executable](https://github.com/spytheeuclidean-a11y/knoxmap/releases/tag/worlded-cli-20260909f) or opt in to downloading it from GitHub.
-- For a fresh runtime, choose a folder containing [python-3.14.11-embed-amd64.zip](https://www.python.org/downloads/release/python-31411/) and [pillow-13.0.0-cp314-cp314-win_amd64.whl](https://pypi.org/project/pillow/13.0.0/#files), or allow the wizard to fetch both. They live in `MapperRuntime` inside the chosen dependencies folder. The application does not install global Python packages or modify PATH.
+Select the two required archives separately in the wizard. You'll need [PZ_Mapping_Tools_build20261119d.zip](https://github.com/Unjammer/PZ_Mapping_Tools/releases/tag/43.00B261119d) and a lawfully obtained copy of `tilesheets_42.22.zip`. KnoxDraft doesn't download game artwork.
 
-Downloads start disabled. Setup checks SHA-256 hashes before extracting or installing supplied packages. Existing folders are checked for required files and the compiler fingerprint. Use trusted folders and packages. If an installation is partial or incompatible, choose a new dependencies folder. Allow at least 650 MiB for a clean install, plus space for your maps and builds.
+Downloads are off by default. For the remaining components, choose the local files or enable downloads in the wizard.
 
-## Privacy and distribution
+- **WorldEd compiler** — Select `PZWorldEd_cli.exe` from the [pinned release](https://github.com/spytheeuclidean-a11y/knoxmap/releases/tag/worlded-cli-20260909f) or let setup fetch it from GitHub.
+- **Python and Pillow** — Let setup fetch both from python.org and PyPI, or select a folder containing [python-3.14.11-embed-amd64.zip](https://www.python.org/downloads/release/python-31411/) and [pillow-13.0.0-cp314-cp314-win_amd64.whl](https://pypi.org/project/pillow/13.0.0/#files). Setup installs them in `MapperRuntime` under your dependencies folder, leaving your system Python and `PATH` unchanged.
 
-The editor uses a local loopback server. It does not search Steam libraries, read your personal game profile or upload maps. Setup writes local settings. Editing and testing write to the working folder, including project backups, temporary profiles, caches, exports and logs. The launcher stays in the application folder. WorldEd stores portable compiler settings and the editor registers custom sheets under the selected dependencies folder. Browser or game network behavior is governed by those applications.
+Setup verifies each package against its [SHA-256 checksum](docs/checksums.md). KnoxDraft also checks the installed runtime, compiler and supporting files before use. Extra files in the compiler's executable or plugin folders can prevent startup, so choose a fresh dependencies folder if your existing installation is incomplete or uses custom plugins.
 
-**Review vanilla-derived files before sharing.** Imported projects and editable archives can reproduce vanilla map layouts. Native and playable ZIPs can contain complete original cells and unchanged chunks. Biome and forest edits may retain original biome pixels even on a new map. A private Workshop package is local staging only. Verify your right to redistribute every included resource and obtain permission and give credit for third-party content. See the [Modding Policy](https://projectzomboid.com/blog/modding-policy/) and [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/). Test with a fresh save. A map mod can replace entire cells and conflict with other maps. Keep backups.
+### Updating an existing installation
 
-**Compatibility and backups.** This experimental editor is provided as is, without warranty to the extent permitted by law. Game updates can affect map formats and mod behavior. Keep independent copies of projects and saves. Attribution and export warnings do not grant permission to redistribute game data or anyone else's work.
+Close KnoxDraft before updating. After a Git update, run either `.cmd` launcher once to refresh the local executable before using a pinned shortcut. If you downloaded a ZIP, extract it into a fresh folder and select your existing dependencies and working folders during setup.
 
-Keep `mapper.local.json`, game files, development settings, archives, generated builds, browser profiles, subscriptions and personal projects private. A ZIP of a working installation can contain all of these.
+When upgrading from 0.4 or earlier, use your original working folder and browser profile. The first time you open each mode, KnoxDraft copies its favorites, recent tiles, tags and prefabs into the [shared personal library](docs/desktop.md#upgrading-a-personal-library) and leaves the originals in place. If you used both desktop and browser mode, open each one once.
 
-## License
-
-KnoxDraft’s original source code is licensed under the [Mozilla Public License 2.0](LICENSE). See [licensing and attribution](NOTICE.md) for the scope of the license and third-party notices.
-
-**Proprietary Project Zomboid assets are explicitly excluded.** This includes sprites, tilesheets, map cells, artwork, game code, binaries and data, including copies or extracts in local projects, caches and exports. The Indie Stone and other rights holders retain their respective rights. The license grants no permission to redistribute those materials.
-
-Using KnoxDraft does not automatically place your map under the MPL. If an export includes KnoxDraft’s Lua helpers, keep their MPL notices with the code. [Lucide icons](frontend/LUCIDE-LICENSE.txt), other third-party resources and separately installed dependencies retain their own licenses.
+To change folders later, close the editor, run **[Setup KnoxDraft.cmd](Setup%20KnoxDraft.cmd)** and select **Apply setup** after reviewing your choices. Changing the working folder doesn't move your files.
 
 ## Start editing
 
-KnoxDraft reopens your last saved project and remembers your view. With no saved project it opens the furnished **Alder Rest** example. Choose **File → New project** to start a blank map. Pick a tile on the left and paint in the center. Scroll to zoom and right-drag to pan. Press **Ctrl+S** to save and click the project name to reopen a saved version or recovery. **Playtest → Build for playtest → Launch game** creates a separate offline profile. Start a new Solo game and choose your map. **Export → Build mod** produces both the playable local ZIP and a private Workshop package. No Steam upload occurs.
+KnoxDraft reopens your last saved project and restores your view. If you haven't saved a project yet, you'll see the furnished [Alder Rest cabin](#try-the-alder-rest-sample). You can start fresh with **File → New project** or choose **File → Import vanilla cells** to copy an area of the game world into a new project.
 
-For a dedicated Windows window, double-click **[Launch KnoxDraft Desktop.cmd](Launch%20KnoxDraft%20Desktop.cmd)**. Both launchers share local projects. Use **File → Import vanilla cells** to copy a section of the installed map into a new project. The original files stay read-only. **R**, **Shift+R** and **X** select supported tile variants. **U** selects the rectangle tool.
+Pick a tile from the library on the left and paint on the map. Scroll to zoom, drag with the right mouse button to pan, and use **Page Up** or **Page Down** to change floors.
 
-[Editor guide](docs/editor.md) · [Forest brush](docs/forests.md) · [Vanilla copies and gameplay tools](docs/vanilla.md) · [Buildings](docs/buildings.md) · [Transforms](docs/transforms.md) · [Desktop](docs/desktop.md) · [Source exchange](docs/interchange.md) · [Zone properties](docs/zone-properties.md)
+- Press **J** to find matching pieces or **U** to paint a rectangle.
+- When a matching sprite exists, **R** rotates clockwise, **Shift+R** rotates counterclockwise and **X** mirrors the tile.
+- Press **Ctrl+S** to save. Click the project name to reopen a save or recovery snapshot, or choose **File → Download .zmap** for a portable backup.
 
 ### Search room types
 
-Type any part of a room ID in **Edit room**, the **M** room brush or either room field in **Buildings → Build**. Choose a match with the mouse or the arrow keys and **Enter**. The arrow button opens the full list.
+Type part of a room name in **Edit room**, the **M** room brush or either room field in **Buildings → Build**. As the list narrows, click a match or use the arrow keys and **Enter** to select it. Click the dropdown arrow to see the full list again.
 
 ### Inspect container loot
 
-Press **Q** and click a highlighted container. The [loot inspector](docs/editor.md#inspect-container-loot) shows how the room, tile, furnishings and zones affect possible contents. Switch between stacked containers or fridge and freezer compartments, then search by item ID or pool name. The preview reads your local game files and leaves the map unchanged.
+Press **Q** and click a highlighted container to see how the room, tile, furnishings and zones affect what might spawn there. The [loot inspector](docs/editor.md#inspect-container-loot) lets you switch between stacked containers or between a fridge and its freezer, then search by item ID or loot pool. It reads the rules from your installed game without changing the map.
+
+### Playtest or export your map
+
+For a standalone map, choose **Playtest → Build for playtest → Launch game**. Once you confirm in Windows, KnoxDraft starts Project Zomboid with a separate offline profile. Start a new **Solo** game and select your map.
+
+Choose **Export → Build mod** to create a playable local ZIP and a private Workshop package. If your map depends on Workshop items, review the listed item numbers and approve only those you trust. The built-in playtest can't load external mods, so test the exported map in a fresh save with its dependencies enabled.
+
+[Editor guide](docs/editor.md) · [Buildings](docs/buildings.md) · [Forest brush](docs/forests.md) · [Tile rotation and mirroring](docs/transforms.md) · [Vanilla maps and gameplay tools](docs/vanilla.md) · [Zone properties](docs/zone-properties.md) · [Desktop app](docs/desktop.md) · [Source exchange](docs/interchange.md)
 
 ## Try the Alder Rest sample
 
-Choose **File → Open Alder Rest** to explore the furnished [Alder Rest scene](test-projects/alder-rest.json). To play it, use **Playtest → Build for playtest → Launch game** and start a new **Solo** save. Developers who have [staged the sample](#run-isolated-client-checks) can also launch its separate profile with **Play Alder Rest.cmd**.
+Choose **File → Open Alder Rest** to explore a [furnished cabin](test-projects/alder-rest.json) just north of Riverside Road. A paved walk and a single parking stall leave plenty of room to experiment. Whether a car appears there is up to the game.
 
-The map replaces the **entire** 256 × 256 cell (43, 32). This test cell contains a furnished cabin, paved walk, parking stall, a continuous section of Riverside Road and grass. Other terrain is intentionally sparse. The two ends of the road match the neighboring vanilla asphalt rows 132–139. The vanilla cell contained no buildings at inspection. Avoid other map mods using the same cell.
+**The sample replaces the entire 256 × 256 cell at (43, 32).** The road meets the neighboring cells along rows 132–139. The vanilla cell had no buildings when we checked it, but other map mods may use the same space. Disable any overlapping maps before testing.
 
-The final spawn is (11132, 8315, 0). Look west one square for a blue carpet tile. Open the in-game map to see the house just north of Riverside Road. The cabin uses the livingroom room definition. Vehicle placement is random. The parking zone is tested, a parked car is not guaranteed.
+When you [playtest the sample](#playtest-or-export-your-map), look for a blue carpet tile one square west of the spawn point at `(11132, 8315, 0)`. You can find the cabin on the in-game map and inspect its `livingroom` room type in the editor.
+
+Developers who have [staged the sample](#run-isolated-client-checks) can reopen its separate profile with **Play Alder Rest.cmd**.
+
+## Privacy and distribution
+
+Whether you use the desktop app or a browser, KnoxDraft runs on your own PC. Each session has a temporary local address and a single-use link. Keep the link private and use the launcher to start your next session.
+
+KnoxDraft reads the game folder you select during setup without searching your Steam libraries or opening your usual Zomboid profile. It checks your subscriptions only if you choose a Workshop folder.
+
+The setup wizard asks before downloading any components. Your browser and Project Zomboid manage their own network connections.
+
+### Where your files go
+
+Your **working folder** holds your projects, recovery copies, exports, caches and playtest profiles. Both modes use the personal library in `projects/preferences`, so you can switch between the desktop app and your browser without losing your favorites, recent tiles, tags or prefabs. Desktop mode also keeps a private Edge profile here.
+
+The **application folder** contains the launcher, the desktop log and `mapper.local.json`, which records your folder paths. Custom tilesheets go in the **dependencies folder**. When an export needs WorldEd, KnoxDraft uses a temporary copy with its own settings to preserve your existing configuration.
+
+### Storage and diagnostics
+
+Under **File → Privacy and storage**, you can see how much space your files use and review older previews, builds, logs and playtest files before clearing them. Cleanup requires your confirmation and excludes projects, game saves and your personal library. Back up any exports you want to keep.
+
+If you're reporting a problem, **Save diagnostics** creates a file you can review before sharing. It contains software versions and storage totals, with no folder paths, project names, artwork or raw logs. KnoxDraft doesn't send the report anywhere.
+
+### Sharing a map
+
+A Workshop export creates a ZIP on your PC. **Nothing goes to Steam until you upload it yourself.** Share only the package you've reviewed, since a copy of your whole installation could expose personal projects, settings, browser data and game assets.
+
+If you imported vanilla cells, check how much of the original map your export contains. Editable projects can reproduce vanilla layouts, and native or playable ZIPs can include entire cells or unchanged chunks. Even a new map can retain original biome data after you paint forests or edit biomes.
+
+Before publishing, make sure you have permission to redistribute every resource and give credit to third-party creators. Neither attribution nor an export warning grants redistribution rights. See the [Modding Policy](https://projectzomboid.com/blog/modding-policy/) and [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/).
+
+### Compatibility and backups
+
+Map mods can replace entire cells and conflict with other maps. Test changes in a fresh save and keep independent backups of projects and saves, especially before game updates that may change map formats or mod behavior.
+
+KnoxDraft is experimental and provided as is, without warranty to the extent permitted by law.
+
+## License
+
+KnoxDraft's original source code is licensed under the [Mozilla Public License 2.0](LICENSE). See [Licensing and attribution](NOTICE.md) for the full scope and third-party notices.
+
+**The license explicitly excludes proprietary Project Zomboid assets.** Sprites, tilesheets, artwork, map cells, game code, binaries and data remain the property of The Indie Stone and their respective rights holders. This exclusion also covers copies and extracts in projects, caches and exports. The license grants no permission to redistribute those materials.
+
+Creating a map in KnoxDraft doesn't automatically put your own map content under the MPL. If your export includes KnoxDraft's Lua helpers, keep their MPL notices with the code. [Lucide icons](frontend/LUCIDE-LICENSE.txt), other third-party resources and separately installed dependencies retain their own licenses.
 
 ## Development
 
-The [automated checks](docs/vanilla.md#repeat-the-checks) cover the editor and map exports. The following commands reproduce the Alder Rest sample. Generated builds, playtest profiles and test reports stay local.
+The following steps are for developers who want to rebuild Alder Rest or run the [automated checks](docs/vanilla.md#repeat-the-checks).
 
-The [lua/](lua/) folder holds the templates used in exported mods. Its [tests/](lua/tests/) subfolder contains observers for disposable playtest profiles only.
+Run Python scripts from the repository root using their path under [backend/](backend/), such as `python -B backend/mapper.py --no-browser`. If you write a separate script that imports editor modules, add the absolute path to `backend/` to its module search path. The launchers and tests already do this.
 
-Python application scripts live in [backend/](backend/). Run them from the repository root with their path, for example `python -B backend/mapper.py --no-browser`. For custom Python scripts that import editor modules, add the absolute path to `backend/` to the script’s module search path. The Windows launchers and tests already handle this.
+The [lua/](lua/) folder contains the templates used in exported mods. The observers in [lua/tests/](lua/tests/) run only in disposable test profiles.
 
-## Reproduce the build on Windows
+### Reproduce the build on Windows
 
-For development, use a separate Python 3.12 environment with `python -m pip install -r requirements.txt` and complete setup first. Use a disposable checkout as the working folder for tests, or set `ZM_CONFIG_FILE` to an absolute path to a separate settings file for that checkout. The Windows launcher always uses its own settings. Browser tests also require locally installed Playwright, Node.js and a compatible browser. Set `PLAYWRIGHT_PATH` only for an alternative Playwright module directory.
+Complete [first-launch setup](#first-launch), then install the development requirements in a separate Python 3.12 environment with `python -m pip install -r requirements.txt`.
+
+To keep tests separate from your maps, use a disposable checkout as the working folder or point `ZM_CONFIG_FILE` to an absolute path for that checkout's settings file. The Windows launcher always reads its own settings. Browser tests also need Node.js, Playwright and a compatible browser. Set `PLAYWRIGHT_PATH` if Playwright is installed in a different module directory.
+
+Run both sample builds and the test suite in PowerShell.
 
 ```powershell
 $py = (Get-Command python -CommandType Application | Select-Object -First 1).Source
@@ -93,13 +149,15 @@ $py = (Get-Command python -CommandType Application | Select-Object -First 1).Sou
 & $py -B -m unittest discover -s tests -v
 ```
 
-The scripts are an engineering fixture for this one scene. The build creates a fresh folder under `build` each time and prints the paths of the local mod and Workshop item. The PZW, cabin TMX, terrain/vegetation/heat BMPs, generated terrain TMX, compiler log and cell binaries stay together. Absolute paths in the PZW reflect the machine that built it. Rebuild after moving the project. The PZW sets the BMP-to-TMX conversion and includes the cabin overlay. Each build uses the installed game's tile definitions for collision data.
+Variants A and B have different spawn points and floor markers so you can tell which version loaded in the game. Each build prints the paths to the local mod and Workshop item and creates a fresh folder under `build/`. It contains the WorldEd project, TMX files, terrain, vegetation and zombie heat BMPs, compiler log and cell binaries. Rebuild after moving the checkout because the `.pzw` project stores absolute paths.
 
-The pinned [WorldEd CLI](https://github.com/spytheeuclidean-a11y/knoxmap/tree/main/worlded) is a separate, unbundled GPL tool. The game and [mapping suite](https://github.com/Unjammer/PZ_Mapping_Tools) remain separate dependencies. The reference build uses the same WorldEd implementation with an independent Python reader to verify the generated data. There is no competing encoding implementation for the lot files in this prototype.
+The [WorldEd CLI](https://github.com/spytheeuclidean-a11y/knoxmap/tree/main/worlded) converts the terrain images to TMX, overlays the cabin and compiles the cell using the game's tile definitions for collision data. An independent Python reader checks the resulting lot files. The GPL-licensed compiler, [mapping suite](https://github.com/Unjammer/PZ_Mapping_Tools) and game are separate dependencies.
 
-## Run isolated client checks
+### Run isolated client checks
 
-These optional developer checks launch the game. Keep one game open at most and run them sequentially. Each uses a disposable profile. The observer runs only in test profiles. If automated checks require an already accepted terms version, explicitly set `ZM_TEST_OPTIONS_INI` to a local options file you authorize the test to read. By default the test has no access configured to your existing profile. Review any new terms in the game yourself.
+These optional checks launch Project Zomboid. Close any running game first, then run the commands in order in the same PowerShell session. Each check uses a disposable profile. The first run starts the game without mods. The second loads the vanilla cell with the test observer so you can compare it with variants A and B.
+
+By default, the tests leave your usual game profile alone. If you've already accepted the current terms, you can set `ZM_TEST_OPTIONS_INI` to the absolute path of an `options.ini` file you authorize the test to read. The test copies only the recorded terms version. Review any new terms in the game yourself.
 
 ```powershell
 & $py -B tests/playtest.py --baseline
@@ -110,6 +168,8 @@ $b = Get-ChildItem -Directory -Path 'build/alder-b-*' | Where-Object { Test-Path
 & $py -B tests/playtest.py --mod (Join-Path $b.FullName 'local/ZM_AlderRest')
 ```
 
-Read each `report.json`, inspect `console.txt` for new errors and review the screenshots. To prepare a clean play profile use `backend/stage_play.py` with the B build directory and its passing test profile as positional arguments. It verifies all mod file hashes against the tested copy and rejects pre-existing destinations. The default name is `AlderRest`. Use `--name AlderRest2` for a subsequent staging run to keep existing saves. The supplied launcher points only to the original `AlderRest` profile.
+Each run saves its report and screenshots under `test-environment/` in the checkout. Check `report.json`, review the screenshots and look for new errors in `console.txt`.
 
-Generated reports and screenshots stay in the local `test-environment` directory.
+To prepare a reusable play profile, run `backend/stage_play.py` with the variant B build directory followed by its passing test profile directory. The script verifies the mod files against the tested copy and refuses to overwrite existing builds or saves. For another profile, supply a different name, such as `--name AlderRest2`.
+
+**Play Alder Rest.cmd** opens only the default `AlderRest` profile in your working folder. Starting with 0.5, the launcher checks the mod against a record created under your Windows account during staging. If you have an older profile, keep its saves and [playtest a fresh copy in the editor](#playtest-or-export-your-map).

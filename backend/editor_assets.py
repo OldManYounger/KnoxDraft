@@ -23,6 +23,8 @@ CACHE = ROOT / "build/asset-cache-v1"
 # Prefer Tiles2x when a name occurs in both the overlay and regular packs.
 PACKS = ("Tiles2x.pack", "B42ChunkCaching2x.pack", "Overlays2x.pack", "Clock2x.pack")
 WIDTH, HEIGHT, COLUMNS = 128, 256, 8
+MAX_DEFINITION = 16 * 1024 * 1024
+MAX_UPLOAD = 16 * 1024 * 1024
 _INDEX_LOCK = Lock()
 _PREVIEW_LOCKS = [Lock() for _ in range(6)]
 _CATEGORIES = (
@@ -81,12 +83,22 @@ def _label(name):
 
 def _definitions(path):
     """Read tdef v1 records, including empty slots. Reject unsupported files."""
+    from editor_model import valid_tile
+    if path.stat().st_size > MAX_DEFINITION:
+        raise ValueError(f"Tile definition exceeds 16 MiB: {path.name}")
     with path.open("rb") as stream:
-        def line():
-            raw = stream.readline()
-            if not raw.endswith(b"\n"):
-                raise ValueError(f"Truncated string in {path.name}")
-            return raw.rstrip(b"\r\n").decode("utf-8")
+        def line(*, property_text=False):
+            raw = stream.readline(4097)
+            if len(raw)>4096 or not raw.endswith(b"\n") or b"\0" in raw:
+                raise ValueError(f"Invalid tile definition string in {path.name}")
+            raw = raw.rstrip(b"\r\n")
+            try:
+                return raw.decode("utf-8")
+            except UnicodeDecodeError:
+                # Older Windows tile packs can contain ANSI property descriptions.
+                if not property_text:
+                    raise
+                return raw.decode("cp1252")
 
         def numbers(n):
             raw = stream.read(4*n)
@@ -96,25 +108,51 @@ def _definitions(path):
 
         if stream.read(4) != b"tdef" or numbers(1)[0] != 1:
             raise ValueError(f"Unsupported tile definition {path.name}")
-        for _ in range(numbers(1)[0]):
+        sheets = numbers(1)[0]
+        if sheets > 16384:
+            raise ValueError(f"Too many sheets in {path.name}")
+        sprites = fields = 0
+        for _ in range(sheets):
             name = line()
-            line()  # artwork filename
-            _, _, _, count = numbers(4)
+            artwork = line()
+            if not (valid_tile(name+"_0") and valid_tile(artwork+"_0") and artwork.lower().endswith(".png")):
+                raise ValueError(f"Invalid sheet or artwork filename in {path.name}")
+            width, height, _, count = numbers(4)
+            if not (1<=width<=4096 and 1<=height<=4096 and width*height<=262144):
+                raise ValueError(f"Invalid sheet dimensions in {path.name}")
+            sprites += count
+            if sprites > 262144:
+                raise ValueError(f"Too many sprites in {path.name}")
             props = {}
             for index in range(count):
                 n = numbers(1)[0]
+                fields += n
+                if n>256 or fields>524288:
+                    raise ValueError(f"Too many tile properties in {path.name}")
                 if n:
-                    props[str(index)] = {line(): line() for _ in range(n)}
+                    props[str(index)] = {line(property_text=True):line(property_text=True) for _ in range(n)}
             yield name, props
         if stream.read(1):
             raise ValueError(f"Trailing data in {path.name}")
 
 
 def _inspect(path):
+    if path.parent.name == "Custom.pack":
+        try:
+            return _bounds(path)
+        except (OSError, ValueError, Image.DecompressionBombError):
+            # A damaged optional sheet should leave the base catalog available.
+            return None
+    return _bounds(path)
+
+
+def _bounds(path):
     # The extracted 2x sheets have eight columns, even when a source .tiles
     # record describes a differently shaped, untrimmed artist sheet.
-    with Image.open(path) as im:
+    with Image.open(path, formats=["PNG"]) as im:
         if im.width != COLUMNS*WIDTH or im.height % HEIGHT:
+            return None
+        if path.parent.name == "Custom.pack" and (im.height > 16384 or im.is_animated):
             return None
         alpha = im.getchannel("A")
         bounds = {}
@@ -140,7 +178,7 @@ def _fingerprint(paths):
     return digest.hexdigest()
 
 
-def _build(sheets, definitions):
+def _build(sheets, definitions, custom):
     # Bound concurrent decoding of large RGBA sheets even on many-core PCs.
     with ThreadPoolExecutor(max_workers=4) as workers:
         rows = workers.map(_inspect, sheets.values())
@@ -154,16 +192,18 @@ def _build(sheets, definitions):
                 for key, values in props.items():
                     if key in row["bounds"]:
                         row["props"].setdefault(key, {}).update(values)
-    for name, row in entries.items():
-        if sheets[name].parent.name=="Custom.pack":
-            owner=sheets[name].with_suffix(".modid").read_text(encoding="utf8").strip()
-            row.update(owner=owner,category="Custom")
-            from atlas import definitions, inventory
-            if owner in inventory()[0]["mods"]:
-                for path in definitions(owner):
-                    for sheet,props in _definitions(path):
-                        if sheet==name:
-                            row.update(defined=True,props=props)
+    # Parse each provider only once, even with many installed sheets from one pack.
+    for owner, (names, paths) in custom.items():
+        for name in names & entries.keys():
+            entries[name].update(owner=owner,category="Custom",defined=False,props={})
+        try:
+            provided = {name:props for p in paths for name,props in _definitions(p)
+                        if name in names and name in entries}
+        except (OSError, ValueError):
+            continue
+        for name, props in provided.items():
+            row = entries[name]
+            row.update(defined=True,props={k:v for k,v in props.items() if k in row["bounds"]})
     return enrich(entries)
 
 
@@ -180,27 +220,57 @@ def _atomic_save(path, writer):
 
 @lru_cache(maxsize=1)
 def _load():
+    from atlas import _plain, ID, definitions as provider_files
+    from editor_model import valid_tile
     sheets = {}
-    for pack in (*PACKS,"Custom.pack"):
-        for path in sorted((SHEETS / pack).glob("*.png")):
-            if path.resolve().is_relative_to(SHEETS.resolve()):
-                sheets.setdefault(path.stem, path)
-    definitions = sorted(DEFINITIONS.glob("*.tiles"),
+    custom = {}
+    additional = []
+    for pack in (*PACKS, "Custom.pack"):
+        folder = SHEETS / pack
+        if not _plain(folder, folder=True):
+            continue
+        for path in sorted(folder.glob("*.png")):
+            if not _plain(path) or path.stem in sheets:
+                continue
+            if pack == "Custom.pack":
+                sidecar = path.with_suffix(".modid")
+                if not valid_tile(path.stem+"_0") or not _plain(sidecar):
+                    continue
+                try:
+                    with sidecar.open("rb") as stream:
+                        raw = stream.read(102)
+                    owner = raw.decode("utf8").strip()
+                    if len(raw)>101 or not ID.fullmatch(owner):
+                        continue
+                except (OSError, ValueError):
+                    continue
+                if owner not in custom:
+                    try:
+                        paths = list(provider_files(owner))
+                    except (OSError, ValueError):
+                        paths = []
+                    custom[owner] = set(), paths
+                    additional.extend(paths)
+                custom[owner][0].add(path.stem)
+                additional.append(sidecar)
+            sheets[path.stem] = path
+    definitions = sorted((p for p in DEFINITIONS.glob("*.tiles") if _plain(p)),
                          key=lambda p: (p.name.endswith(".patch.tiles"), p.name))
     if not sheets or not definitions:
         raise FileNotFoundError("Missing mapping sheets or B42 definitions. See README.md.")
     if not CACHE.resolve().is_relative_to(ROOT):
         raise ValueError("External asset cache")
-    custom=[p.with_suffix(".modid") for p in sheets.values() if p.parent.name=="Custom.pack"]
-    key = _fingerprint([Path(__file__), *SOURCES, *sheets.values(), *definitions, *custom])
+    key = _fingerprint([Path(__file__), *SOURCES, *sheets.values(), *definitions, *additional])
     path = CACHE / "index.json"
     try:
+        if not _plain(path):
+            raise FileNotFoundError()
         saved = json.loads(path.read_bytes())
         if saved["key"] == key and set(saved["entries"]).issubset(sheets):
             return saved["entries"], sheets
     except (FileNotFoundError, KeyError, TypeError, ValueError):
         pass
-    entries = _build(sheets,definitions)
+    entries = _build(sheets,definitions,custom)
     payload = json.dumps({"key":key, "entries":entries}, separators=(",",":")).encode()
     _atomic_save(path,lambda tmp: tmp.write_bytes(payload))
     return entries, sheets
@@ -216,17 +286,21 @@ def sheet_path(name):
     """Only allow exact indexed names. No client-provided path components."""
     if name not in catalog():
         raise KeyError(name)
-    return _load()[1][name]
+    path = _load()[1][name]
+    if path.parent.name=="Custom.pack" and path.resolve()!=path:
+        raise KeyError(name)
+    return path
 
 
 def thumbnail_path(name):
     """Lazily cache transparent 64×128 previews in the same eight-column layout."""
+    from atlas import _plain
     src = sheet_path(name)
     key = _fingerprint([src])
     target = CACHE / f"{key}.png"
     with _PREVIEW_LOCKS[int(key[:2],16) % len(_PREVIEW_LOCKS)]:
-        if not target.is_file():
-            with Image.open(src) as im:
+        if not _plain(target):
+            with Image.open(src, formats=["PNG"]) as im:
                 # 2:1 box filter keeps texels in adjacent sprites separate.
                 reduced = im.resize((im.width//2,im.height//2), Image.Resampling.BOX)
                 _atomic_save(target,lambda tmp: reduced.save(tmp,"PNG",compress_level=2))
@@ -237,18 +311,27 @@ def add_custom(name, owner, content):
     """Install one mapping sheet in project space. The providing mod supplies game textures."""
     from io import BytesIO
     import re
-    from atlas import definitions
+    from atlas import ID, definitions
     from editor_model import ensure, valid_tile
-    ensure(re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,100}",name) and valid_tile(name+"_0"),
+    ensure(isinstance(name,str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,100}",name) and valid_tile(name+"_0"),
            "Use the tilesheet name from the tile definition.")
-    ensure(any(sheet==name for path in definitions(owner) for sheet,_ in _definitions(path)),
-           "The selected provider has no matching B42 sheet definition.")
-    ensure(len(content)<=16*1024*1024,"PNG exceeds 16 MiB")
-    with Image.open(BytesIO(content)) as source:
-        ensure(source.format=="PNG" and source.width==1024 and source.height%256==0
-               and source.height<=16384,"Use a 1024-pixel-wide PNG with 256-pixel rows.")
-        img=source.convert("RGBA")
-        ensure(img.getchannel("A").getbbox(), "Empty mapping sheet")
+    ensure(isinstance(owner,str) and ID.fullmatch(owner), "Choose a valid Workshop provider.")
+    ensure(len(content)<=MAX_UPLOAD,"PNG exceeds 16 MiB")
+    try:
+        with Image.open(BytesIO(content), formats=["PNG"]) as source:
+            ensure(source.width==1024 and source.height%256==0 and source.height<=16384
+                   and not source.is_animated,"Use a static 1024-pixel-wide PNG with 256-pixel rows.")
+            img=source.convert("RGBA")
+            img.info.clear()
+            ensure(img.getchannel("A").getbbox(), "Empty mapping sheet")
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise ValueError("Use a readable mapping sheet PNG.") from exc
+    # Validate the complete definition, including records after the requested sheet.
+    found = False
+    for path in definitions(owner):
+        for sheet,_ in _definitions(path):
+            found |= sheet==name
+    ensure(found, "The selected provider has no matching B42 sheet definition.")
     with _INDEX_LOCK:
         folder=SHEETS/"Custom.pack"
         ensure(folder.resolve()==folder and not folder.is_symlink() and not folder.is_junction(),"Unsafe local folder")

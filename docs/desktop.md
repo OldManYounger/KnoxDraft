@@ -2,7 +2,7 @@
 
 Open **Launch KnoxDraft Desktop.cmd** in the project directory. The first run builds the launcher and opens [folder and dependency setup](../README.md#first-launch). To change those choices, close the editor and run **Setup KnoxDraft.cmd**. You can also run or pin **build/desktop/KnoxDraft.exe** directly. Leave it in the application folder under `build/desktop`.
 
-The desktop app opens a Microsoft Edge window on loopback port 5174. Its private profile lives in `build/desktop/Edge` under your chosen working folder. Closing the window stops the editor server. The browser and desktop editors share local saves in that working folder. Avoid editing the same project in two sessions. Favorites and recent tiles are specific to each browser profile and local address.
+The desktop app opens a Microsoft Edge window on a temporary port at `127.0.0.1`. Its private profile lives in `build/desktop/Edge` under your chosen working folder. Closing the window stops the editor server. KnoxDraft identifies the window through its private profile and process. The app does not read the titles of unrelated windows. The desktop and browser editors share saves and the personal library in that working folder. Avoid editing the same project in two sessions.
 
 The app sets the window's Windows taskbar identity to `KnoxDraft.Local.Editor` with the native launcher as its relaunch target. Pin the launcher if you want a persistent shortcut. No system shortcuts or taskbar pins are installed automatically.
 
@@ -10,7 +10,15 @@ The app sets the window's Windows taskbar identity to `KnoxDraft.Local.Editor` w
 
 Close the editor before pulling updates. Run a `.cmd` launcher once after updating so it can rebuild the cached executable when the C# sources change. To check the current installation without opening a window, run `.\desktop\launch.cmd --check` from the repository root. The launchers load `backend/start_mapper.py` and still read `mapper.local.json` from the application root.
 
-A clean install uses the Windows x64 .NET Framework compiler and a private CPython 3.14.11 runtime with Pillow 13.0.0 in `MapperRuntime` under the selected dependencies folder. Choose the offline packages or explicitly allow their download in setup. The runtime ignores user packages and `PYTHONPATH`. Keep the application source in place. The launcher is unsigned.
+A clean install uses the Windows x64 .NET Framework compiler and a private CPython 3.14.11 runtime with Pillow 13.0.0 in `MapperRuntime` under the selected dependencies folder. Choose the offline packages or explicitly allow their download in setup. The runtime ignores user packages and `PYTHONPATH`. Keep the application source in place. The launcher is unsigned. Run the command files only from a source you trust. The launcher cache is checked against the source files and a Windows account record. This guards against an outdated or altered cache. It cannot authenticate a download or protect against someone replacing the source code.
+
+## Upgrading a personal library
+
+Open the desktop editor once to import old desktop preferences. Open the browser editor in the previously used browser profile to import its library too. Use the same working folder for both. Each mode briefly uses its old address on port 5174 or 5173 for a read-only transfer. KnoxDraft validates and merges the old library. It leaves the originals in place. If the previous editor is still running, close it and restart to retry. For another browser profile, use prefab downloads and imports to transfer designs manually.
+
+Back up `projects/preferences` with the rest of the projects folder. To reset the private Edge profile, check that your library has transferred, close the editor and move `build/desktop/Edge` somewhere safe. KnoxDraft creates a fresh profile next time.
+
+## Developer build
 
 Developers can rebuild the launcher and optional bundled runtime in `build/desktop` with 64-bit CPython 3.12 and the pinned requirements. Existing users with an older launcher can use this command to update it. Run the unit tests after configuring the application.
 
@@ -46,6 +54,6 @@ Start-Process -FilePath $exe -ArgumentList '--smoke' -WindowStyle Hidden -Wait -
 Start-Process -FilePath $exe -ArgumentList '--window-smoke' -WindowStyle Hidden -Wait -PassThru
 ```
 
-Check the process exit code before reading `build/desktop/smoke.json` or `build/desktop/window-smoke.json`. A zero exit code means the run passed. Failures are appended to `build/desktop/desktop.log`. If port 5174 is occupied, close the other desktop instance or use the browser launcher.
+Check the process exit code before reading `build/desktop/smoke.json` or `build/desktop/window-smoke.json`. A zero exit code means the run passed. Failures are appended to `build/desktop/desktop.log`. Run `python -B tests/security_ui.py` with the browser test prerequisites to check the library upgrade in a temporary profile.
 
 The clean-runtime test ran on the same Windows host with an isolated interpreter, empty project store and fresh Edge profile. Testing on another Windows installation, taskbar pin persistence across Windows sign-ins, signing and a standalone installer remain open.

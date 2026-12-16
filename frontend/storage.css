@@ -1,0 +1,8 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+#storage-review .storage-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:3px 14px;padding:9px 0;border-top:1px solid var(--line)}
+#storage-review .storage-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px}
+#storage-review .storage-heading span{font-variant-numeric:tabular-nums;color:var(--mint)}
+#storage-review small{grid-column:1;color:var(--sub);font-size:12px}
+#storage-review .storage-row button{grid-area:1/2/3/3}
+#storage-review .storage-note{border-top:1px solid var(--line);padding-top:10px;margin:0;color:var(--sub);font-size:12px}
+@media(max-width:450px){#storage-review .storage-row{display:flex;flex-direction:column;align-items:flex-start;gap:6px}}

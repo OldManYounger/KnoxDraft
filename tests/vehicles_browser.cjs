@@ -5,7 +5,7 @@ const fs=require("node:fs")
 const path=require("node:path")
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 const root=process.env.MAPPER_VEHICLE_DIR,url=process.env.MAPPER_VEHICLE_URL,key=process.env.MAPPER_VEHICLE_KEY
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 assert.equal(path.dirname(root),path.resolve(__dirname,"../build/vehicle-tests"))
 assert.match(key,/^[0-9a-f]{32}$/)
 const file=name=>path.join(root,name)

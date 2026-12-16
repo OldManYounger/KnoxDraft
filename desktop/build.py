@@ -16,6 +16,25 @@ ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT/"build"/"desktop"
 
 
+def runtime_hash(folder):
+    """Use the launcher's manifest format without importing from a staged runtime."""
+    if folder.resolve() != folder or folder.is_symlink() or folder.is_junction():
+        raise ValueError("Runtime folders cannot be links.")
+    rows = []
+    for parent, dirs, names in os.walk(folder):
+        for item in [*dirs, *names]:
+            path = Path(parent)/item
+            if path.is_symlink() or path.is_junction():
+                raise ValueError("Runtime files cannot be links.")
+        for name in names:
+            path = Path(parent)/name
+            with path.open("rb") as stream:
+                sha = hashlib.file_digest(stream, "sha256").hexdigest()
+            rows.append((path.relative_to(folder).as_posix(), sha))
+    manifest = "".join(f"{sha}  {name}\n" for name, sha in sorted(rows))
+    return hashlib.sha256(manifest.encode("utf-8")).hexdigest()
+
+
 def runtime(folder):
     """Bundle CPython, standard libraries and Pillow only. Disable site and user imports."""
     python = Path(sys.base_prefix)
@@ -63,7 +82,7 @@ def icon(path):
 
 
 def main():
-    if sys.platform!="win32" or sys.version_info[:2]!=(3,12):
+    if sys.platform!="win32" or sys.version_info[:2]!=(3,12) or pillow_version != "13.0.0":
         raise SystemExit("Build using Windows CPython 3.12 x64 and the pinned Pillow release.")
     compiler = Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     if not compiler.is_file():
@@ -71,24 +90,32 @@ def main():
     if DEST.resolve()!=DEST:
         raise SystemExit("Desktop folder cannot be a filesystem redirect.")
     DEST.mkdir(exist_ok=True,parents=True)
+    if any(p.suffix.lower() in {".dll",".local",".manifest",".config"} for p in DEST.iterdir()):
+        raise SystemExit("Move unexpected libraries or configuration files out of build/desktop before building.")
     exe = DEST/"KnoxDraft.exe"
     target = DEST/"runtime"
     with tempfile.TemporaryDirectory(dir=DEST) as temp:
         stage = Path(temp)
+        # Only the explicitly invoked developer interpreter can establish trust.
+        # Never bless a pre-existing runtime by hashing it alone.
+        runtime(stage/"runtime")
+        expected = runtime_hash(stage/"runtime")
+        manifest = stage/"DeveloperRuntime.sha256"
+        manifest.write_text(expected, encoding="ascii")
         if not target.exists():
-            runtime(stage/"runtime")
             (stage/"runtime").rename(target)
-        elif target.resolve()!=target or json.loads((target/"versions.json").read_bytes()) != {
-                "python":sys.version.split()[0],"pillow":pillow_version}:
-            raise SystemExit("Existing desktop runtime differs. Move build/desktop aside and rebuild.")
+        elif runtime_hash(target) != expected:
+            raise SystemExit("Existing runtime differs from the fresh bundle. Move build/desktop/runtime aside and rebuild.")
         icon(stage/"mapper.ico")
         subprocess.run([compiler,"/nologo","/target:winexe","/platform:x64","/optimize+",
                         "/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll",
+                        "/reference:System.Security.dll",f"/resource:{manifest},DeveloperRuntime.sha256",
                         "/reference:System.Web.Extensions.dll","/reference:System.IO.Compression.dll",
                         "/reference:System.IO.Compression.FileSystem.dll",f"/out:{stage/exe.name}",
                         f"/win32icon:{stage/'mapper.ico'}",ROOT/"desktop/Launcher.cs",
                         ROOT/"desktop/SetupWindow.cs",ROOT/"desktop/PortablePython.cs"],check=True)
         (stage/exe.name).replace(exe)
+        subprocess.run([exe,"--seal-cache"],check=True,creationflags=subprocess.CREATE_NO_WINDOW)
     print(exe)
     print("Launcher SHA-256",hashlib.sha256(exe.read_bytes()).hexdigest())
 

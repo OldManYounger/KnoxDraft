@@ -3,6 +3,7 @@
 from functools import lru_cache
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 
@@ -77,43 +78,65 @@ def _distributions():
     return result
 
 
-def _scripts(root, directory):
+def _script_files(root, directories):
+    from atlas import _plain
+    pending = [(d, 0) for d in directories if _plain(d, folder=True) and d.resolve().is_relative_to(root)]
+    count = total = 0
+    while pending:
+        folder, depth = pending.pop()
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                count += 1
+                ensure(count<=16384, "Too many vehicle script entries.")
+                path = Path(entry.path)
+                if depth < 16 and _plain(path, folder=True):
+                    pending.append((path, depth+1))
+                elif path.suffix.lower()==".txt" and _plain(path):
+                    if path.stat().st_size > 4*1024*1024:
+                        continue
+                    with path.open("rb") as stream:
+                        raw = stream.read(4*1024*1024+1)
+                    total += len(raw)
+                    ensure(total<=64*1024*1024, "Vehicle scripts exceed 64 MiB.")
+                    yield raw.decode("utf-8-sig",errors="replace")
+
+
+def _scripts(root, directories):
     """Index script declarations only. Never use a mod ID as a filesystem path."""
     models = set()
-    if not directory.resolve().is_relative_to(root) or not directory.is_dir():
-        return models
-    for path in directory.rglob("*.txt"):
-        if not path.resolve().is_relative_to(root) or not path.is_file() or path.stat().st_size > 4*1024*1024:
-            continue
-        data = path.read_text(encoding="utf-8-sig", errors="replace")
+    for data in _script_files(root, directories):
         if "vehicle" not in data:
             continue
         module = None
-        for kind, name in _SCRIPTS.findall(re.sub(r"(?s)/\*.*?\*/|//[^\n]*", "", data)):
+        declarations = re.sub(r"(?s)/\*.*?(?:\*/|\Z)|//[^\n]*", "", data)
+        for match in _SCRIPTS.finditer(declarations):
+            kind, name = match.groups()
             if kind == "module":
                 module = name
             elif module and len(module)+len(name)<128 and _MODEL.fullmatch(module+"."+name):
                 models.add(module+"."+name)
+                ensure(len(models)<=10000, "Too many vehicle models.")
     return models
 
 
 @lru_cache(maxsize=128)
 def _provider(ident):
-    from atlas import WORKSHOP, inventory, _native_dirs
+    from atlas import WORKSHOP, inventory, _native_dirs, _plain
 
     root = inventory()[1].get(ident)
-    if not WORKSHOP or not root or not root.resolve().is_relative_to(WORKSHOP.resolve()):
+    if not WORKSHOP or not root or root.resolve()!=root or not root.is_relative_to(WORKSHOP.resolve()):
         return set()
-    models = set()
-    for version in _native_dirs(root):
-        models.update(_scripts(root.resolve(), version/"media/scripts"))
-    return models
+    try:
+        return _scripts(root, (v/"media/scripts" for v in _native_dirs(root)
+                               if _plain(v/"media", folder=True)))
+    except (OSError, ValueError):
+        return set()
 
 
 @lru_cache(maxsize=1)
 def _stock():
     distributions = _distributions()
-    models = _scripts(GAME.resolve(), GAME/"media/scripts/generated/vehicles")
+    models = _scripts(GAME.resolve(), [GAME/"media/scripts/generated/vehicles"])
     names = set(re.findall(r'name\s*=\s*"([^"]+)"\s*,\s*type\s*=\s*"ParkingStall"',
                            (SOURCE/"objects.lua").read_text(encoding="utf-8-sig")))
     known = {name.lower() for name in distributions}

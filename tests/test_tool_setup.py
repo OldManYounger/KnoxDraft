@@ -29,6 +29,9 @@ class ToolSetupTests(TestCase):
         self.make_zip(self.sheets, "Tiles")
         self.enterContext(patch.object(setup, "ARCHIVES", self.archives))
         self.enterContext(patch.object(setup, "SHA", sha256(self.local.read_bytes()).hexdigest()))
+        files = {name: sha256(b"installed").hexdigest() for name in setup.REQUIRED["PZMappingTools"]
+                 if name.split("/", 1)[0] in setup.COMPILER_DIRS}
+        self.enterContext(patch.object(setup, "COMPILER_SHA", setup.tree_hash(files)))
         self.download = self.enterContext(patch.object(setup.urllib.request, "urlopen",
                                                      side_effect=AssertionError("Unexpected network request")))
 
@@ -82,6 +85,46 @@ class ToolSetupTests(TestCase):
         self.download.assert_called_with(setup.URL, timeout=60)
         self.assertEqual(self.download.call_count, 2)
         setup.check_tools(self.tools)
+
+    def test_compiler_rejects_changed_or_extra_files_both_at_reuse_and_launch(self):
+        self.install(cli=self.local)
+        setup.verify_compiler(self.binary)
+        root = self.binary.parent.parent
+        for name in ["bin/Qt5Core.dll", "bin/plugins/other.dll", "plugins/extra.dll",
+                     "lua/extra.lua", "tools/extra.jar", "bin/qt.conf"]:
+            file = root / name
+            file.parent.mkdir(exist_ok=True, parents=True)
+            original = file.read_bytes() if file.exists() else None
+            file.write_bytes(b"different")  # Same length as the trusted DLL
+            with self.subTest(name=name):
+                for check in (lambda: setup.check_tools(self.tools),
+                              lambda: setup.prepare(tools=self.tools),
+                              lambda: setup.verify_compiler(self.binary)):
+                    with self.assertRaisesRegex(ValueError, "mapping tools differ"):
+                        check()
+            if original is None:
+                file.unlink()
+            else:
+                file.write_bytes(original)
+        setup.verify_compiler(self.binary)
+        self.download.assert_not_called()
+
+    def test_unverified_code_in_staging_is_not_published(self):
+        self.make_zip(self.suite, "PZMappingTools", ["bin/extra.dll"])
+        with self.assertRaisesRegex(ValueError, "mapping tools differ"):
+            self.install(cli=self.local)
+        self.assertFalse((self.tools / "PZMappingTools").exists())
+
+    def test_environment_omits_external_plugin_paths(self):
+        fake = {"QT_PLUGIN_PATH": "elsewhere", "QML2_IMPORT_PATH": "elsewhere",
+                "PYTHONPATH": "elsewhere", "PATH": "elsewhere"}
+        with patch.dict(setup.os.environ, fake):
+            env = setup.compiler_environment()
+            for key in fake.keys() - {"PATH"}:
+                self.assertNotIn(key, env)
+            if setup.os.name == "nt":
+                self.assertNotIn("elsewhere", env["PATH"])
+            self.assertEqual(setup.os.environ["PATH"], "elsewhere")
 
     def test_never_overwrite_an_invalid_or_partial_installation(self):
         self.install(cli=self.local)

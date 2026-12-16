@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from cell_reader import read_cell
 from editor_assets import catalog
-from editor_model import LAYERS, check, ensure, ints
+from editor_model import LAYERS, check, ensure, ints, valid_tile
 
 from mapper_paths import GAME
 SOURCE = GAME/"media/maps/Muldraugh, KY"
@@ -26,6 +26,56 @@ def coordinates(origin, size):
     for j in range(size[1]):
         for i in range(size[0]):
             yield origin[0]+i, origin[1]+j
+
+
+def check_metadata(doc):
+    """Check serialized preview and ordering data independently of installed-file hashes."""
+    v = doc["vanilla"]
+    fields = {"origin", "size", "hashes", "stats", "patterns", "order"}
+    ensure(isinstance(v, dict) and fields <= v.keys() <= fields | {"roomVersion"}
+           and ints(v["origin"], 2) and v["origin"] == doc["origin"]
+           and ints(v["size"], 2) and v["size"] == doc["size"],
+           "Invalid vanilla reference or changed bounds. Import again as a separate copy.")
+    ensure("roomVersion" not in v or (type(v["roomVersion"]) is int and v["roomVersion"] == 1),
+           "Unsupported native room references.")
+    files = set(COMPANIONS)
+    for x, y in coordinates(v["origin"], v["size"]):
+        files.update((f"{x}_{y}.lotheader", f"world_{x}_{y}.lotpack",
+                      f"chunkdata_{x}_{y}.bin", f"maps/biomemap_{x}_{y}.png"))
+    hashes = v["hashes"]
+    ensure(isinstance(hashes, dict) and hashes.keys() <= files and
+           all(isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h) for h in hashes.values()),
+           "Invalid native file hashes.")
+
+    # Older copies can omit statistics. Check every supplied value before it reaches the UI.
+    stats = v["stats"]
+    counts = {"buildings", "rooms", "positions", "tiles", "originalRectangles"}
+    ensure(isinstance(stats, dict) and stats.keys() <= counts | {"minZ", "maxZ", "missing", "occupied", "safeSpawn"}
+           and all(type(stats[k]) is int and 0 <= stats[k] < 2**32 for k in counts & stats.keys())
+           and all(type(stats[k]) is int and -32 <= stats[k] <= 31 for k in ("minZ", "maxZ") if k in stats)
+           and stats.get("minZ", -32) <= stats.get("maxZ", 31) and type(stats.get("safeSpawn", False)) is bool,
+           "Invalid native statistics.")
+    missing = stats.get("missing", [])
+    ensure(isinstance(missing, list) and len(missing) <= 100000 and all(map(valid_tile, missing)),
+           "Invalid missing sprite list.")
+    w, h = v["size"]
+    occupied = stats.get("occupied", [])
+    cells = {f"{x},{y}" for x in range(w) for y in range(h)}
+    ensure(isinstance(occupied, list) and len(occupied) <= len(cells)
+           and all(isinstance(k, str) and k in cells for k in occupied), "Invalid occupied cells.")
+
+    patterns, order = v["patterns"], v["order"]
+    ensure(isinstance(patterns, list) and len(patterns) <= 65536 and isinstance(order, dict),
+           "Invalid native layer order.")
+    for row in patterns:
+        ensure(isinstance(row, list) and 1 <= len(row) <= len(ORDER)
+               and all(isinstance(k, str) and k in ORDER for k in row) and len(set(row)) == len(row),
+               "Invalid native layer pattern.")
+    position = re.compile(r"(0|-?[1-9][0-9]?):(0|[1-9][0-9]{0,3}),(0|[1-9][0-9]{0,3})")
+    for key, index in order.items():
+        m = isinstance(key, str) and position.fullmatch(key)
+        ensure(m and -32 <= int(m[1]) <= 31 and int(m[2]) < 256*w and int(m[3]) < 256*h
+               and type(index) is int and 0 <= index < len(patterns), "Invalid native layer order.")
 
 
 def source_hashes(origin,size):

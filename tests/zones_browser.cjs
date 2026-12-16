@@ -5,7 +5,7 @@ const fs=require("node:fs")
 const path=require("node:path")
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 const root=process.env.MAPPER_ZONES_DIR,url=process.env.MAPPER_ZONES_URL
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 assert.equal(path.dirname(root),path.resolve(__dirname,"../build/zone-tests"))
 const file=name=>path.join(root,name)
 

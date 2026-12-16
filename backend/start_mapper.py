@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import runpy
-import subprocess
 import sys
 import tempfile
 
@@ -46,8 +45,8 @@ def configure(request, progress):
     prepare(tools=locations.tools, suite_zip=selection("suiteZip"), tiles_zip=selection("tilesZip"),
             cli=selection("cli"), download_cli=request.get("downloadCli") is True, progress=progress)
     check_tools(locations.tools)
-    # WorldEd writes portable settings here at export time.
-    writable(locations.tools/"PZMappingTools/settings")
+    # A temporary compiler workspace needs only the dependencies parent.
+    writable(locations.tools)
     progress("Saving local folder choices…")
     save(locations)
 
@@ -81,13 +80,8 @@ def main():
             return 1
         return 0
     if mode == "--alder":
-        loc = read()
-        profile = loc.data/"test-environment/AlderRest"
-        if not (profile/"mods/ZM_AlderRest/42/mod.info").is_file():
-            print("The Alder Rest profile has not been staged in your working folder. See README.md.")
-            return 1
-        return subprocess.call([loc.game/"ProjectZomboid64.exe", f"-cachedir={profile}",
-                                "-nosteam", "-modfolders", "mods"], cwd=loc.game)
+        from staged_sample import play
+        return play(read())
     if mode == "--browser":
         sys.argv = ["mapper.py"]
         runpy.run_path(str(BACKEND/"mapper.py"), run_name="__main__")

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Tile definitions and thumbnails are indexed locally. No requests leave the workstation.
 import {doorTile} from "./doors.js"
+import {mediaPath} from "./session.js"
 const aliases = {
   blends_natural_01_32:"Meadow grass", blends_natural_01_16:"Dark grass",
   blends_natural_01_48:"Dry grass", blends_natural_01_0:"Sand",
@@ -95,7 +96,7 @@ export class Textures {
       entry={img,ok:false,thumb}
       img.onload=()=>{entry.ok=true;this.onLoad(thumb)}
       img.onerror=()=>{entry.failed=true;this.missing.add(sheet)}
-      img.src=path
+      img.src=mediaPath(path)
     } else this.cache.delete(path)
     this.cache.set(path,entry)
     return entry.ok?entry.img:null

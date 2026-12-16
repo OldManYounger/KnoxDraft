@@ -35,7 +35,7 @@ class DesktopTests(TestCase):
             with desktop.serving(self.root,0) as server:
                 self.assertEqual(server.server_address[0],"127.0.0.1")
                 client = http.client.HTTPConnection(*server.server_address,timeout=3)
-                client.request("GET","/api/list")
+                client.request("GET","/api/list",headers={"X-Mapper":server.app.key})
                 self.assertEqual(json.loads(client.getresponse().read()),[])
                 client.close()
                 raise RuntimeError("simulated crash")

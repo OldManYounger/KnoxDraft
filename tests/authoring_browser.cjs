@@ -6,7 +6,7 @@ const fs=require("node:fs")
 const path=require("node:path")
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 const root=process.env.MAPPER_AUTHOR_DIR,url=process.env.MAPPER_AUTHOR_URL
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 assert.equal(path.dirname(root),path.resolve(__dirname,"../build/authoring-tests"))
 const file=name=>path.join(root,name)
 const chair="furniture_seating_indoor_03_"
@@ -200,6 +200,7 @@ async function run(){
     await select([124,125],[131,131])
     await menu("Map","prefabs")
     await input("#b-name","Elm duplex");await click("#b-capture")
+    await page.waitForFunction(()=>document.querySelector("#b-library option:checked")?.textContent.includes("Elm duplex"))
     assert.match(await page.textContent("#b-library option:checked"),/Saved · Elm duplex/)
     await download("Elm.prefab.json",()=>click("#b-download"))
     const plan=JSON.parse(fs.readFileSync(file("Elm.prefab.json"),"utf8"))
@@ -209,16 +210,46 @@ async function run(){
     await close();await press("Control+s")
     await page.waitForFunction(()=>document.querySelector("#saved").textContent==="Saved")
     const saved=await doc()
-    // Model a user reopening a prefab saved before the application was renamed.
-    const prefab=await page.evaluate(()=>{
-      const current=localStorage.getItem("KnoxDraft.prefabs.v1")
-      if(current!==null){
-        localStorage.setItem("ZomboidMapper.prefabs.v1",current)
-        localStorage.removeItem("KnoxDraft.prefabs.v1")
-      }
-      return JSON.parse(current)
-    })
+    // A new session can use the same folder even when its browser origin changes.
+    assert.equal(await page.evaluate(()=>localStorage.getItem("KnoxDraft.prefabs.v1")),null)
+    const prefab=JSON.parse(fs.readFileSync(file("projects/preferences/prefabs.json"),"utf8"))
     assert.deepEqual(prefab,[plan])
+    // Only a synthetic thumbnail in this test's fresh, isolated working folder.
+    const samplePreview=file("build/asset-cache-v1/"+"f".repeat(64)+".png")
+    fs.mkdirSync(path.dirname(samplePreview),{recursive:true})
+    fs.writeFileSync(samplePreview,"test",{flag:"wx"})
+    const oldPreviewTime=new Date(Date.now()-3*86400000)
+    fs.utimesSync(samplePreview,oldPreviewTime,oldPreviewTime)
+    await menu("File","storage")
+    await download("diagnostics.json",()=>click("#storage-report"))
+    const diagnostics=JSON.parse(fs.readFileSync(file("diagnostics.json"),"utf8"))
+    assert.deepEqual(Object.keys(diagnostics).sort(),["application","platform","python","storage"])
+    assert.ok(diagnostics.storage.library.bytes>=fs.statSync(file("projects/preferences/prefabs.json")).size)
+    for(const row of Object.values(diagnostics.storage)){
+      assert.deepEqual(Object.keys(row).sort(),["bytes","partial"])
+      assert.equal(typeof row.bytes,"number")
+      assert.equal(typeof row.partial,"boolean")
+    }
+    assert.ok(!JSON.stringify(diagnostics).includes("Elm duplex"))
+    const thumbnails=page.locator("#storage-review .storage-row").filter({hasText:"Tile thumbnails"})
+    async function clearPreview(accept){
+      const prompt=page.waitForEvent("dialog").then(async dialog=>{
+        const safe=dialog.type()==="confirm"&&dialog.message().startsWith(
+          "Permanently clear 4 B from tile thumbnails and index (1 item)?")
+        if(accept&&safe)await dialog.accept()
+        else await dialog.dismiss()
+        assert.ok(safe)
+      })
+      await Promise.all([prompt,thumbnails.locator("button").click()])
+    }
+    await clearPreview(false)
+    assert.ok(fs.existsSync(samplePreview))
+    await clearPreview(true)
+    await thumbnails.locator("button").waitFor({state:"hidden"})
+    assert.ok(!fs.existsSync(samplePreview))
+    assert.deepEqual(JSON.parse(fs.readFileSync(file("projects/preferences/prefabs.json"),"utf8")),[plan])
+    console.log("PASS storage totals, diagnostic privacy, cleanup cancellation and isolated preview cleanup")
+    await close()
     await page.reload();await wait()
     assert.equal(await page.textContent("#saved"),"Saved")
     assert.deepEqual(await doc(),saved)

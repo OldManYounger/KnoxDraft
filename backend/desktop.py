@@ -13,13 +13,12 @@ import tempfile
 import threading
 import time
 import traceback
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from mapper_config import ROOT
 
 APP = ROOT/"build"/"desktop"
 APP_ID = "KnoxDraft.Local.Editor"
-PORT = 5174
 
 
 def edge_path():
@@ -59,9 +58,9 @@ def lock_profile(profile):
 
 
 @contextmanager
-def serving(root,port):
+def serving(root,port,*,mode=None):
     from mapper import EditorServer
-    with EditorServer(port,root) as server:
+    with EditorServer(port,root,mode=mode) as server:
         thread = threading.Thread(target=server.serve_forever,daemon=True)
         thread.start()
         try:
@@ -102,49 +101,64 @@ def identity(hwnd):
         ct.windll.ole32.CoUninitialize()
 
 
-def app_window(caption):
-    """Find only this launcher's browser window, never another Edge session."""
+def app_window(proc, profile):
+    """Match Edge's private profile or the process started by this launcher."""
     user = ct.windll.user32
+    # Chromium's process singleton uses a message-only window named after the
+    # user data directory. Edge may have delegated startup to that process.
+    find = user.FindWindowExW
+    find.restype = win.HWND
+    owner = find(win.HWND(-3), None, "Chrome_MessageWindow", str(profile))
+    expected = win.DWORD()
+    if owner:
+        user.GetWindowThreadProcessId(win.HWND(owner), ct.byref(expected))
+    if not expected.value:
+        if proc.poll() is not None:
+            return None
+        expected.value = proc.pid
     found = []
 
     @ct.WINFUNCTYPE(win.BOOL,win.HWND,win.LPARAM)
     def visit(handle, _):
         hwnd = win.HWND(handle)
-        if user.IsWindowVisible(hwnd):
-            title = ct.create_unicode_buffer(1024)
-            user.GetWindowTextW(hwnd,title,len(title))
-            if caption in title.value:
-                found.append(handle)
-                return False
+        pid = win.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ct.byref(pid))
+        if pid.value == expected.value and user.IsWindowVisible(hwnd):
+            kind = ct.create_unicode_buffer(64)
+            user.GetClassNameW(hwnd, kind, len(kind))
+            if kind.value == "Chrome_WidgetWin_1":
+                rect = win.RECT()
+                user.GetWindowRect(hwnd, ct.byref(rect))
+                area = (rect.right-rect.left)*(rect.bottom-rect.top)
+                if area > 0:
+                    found.append((area, handle))
         return True
 
     user.EnumWindows(visit,0)
-    return found[0] if found else None
+    return max(found)[1] if found else None
 
 
 def window(server,profile,smoke=False):
-    # Edge sometimes delegates to a different process and exits immediately.
-    # The owned loopback port identifies this window throughout its lifetime.
-    caption = f"KnoxDraft Desktop [{server.server_port}]"
-    if smoke:
-        caption += " test " + uuid4().hex
-    class AppPage(server.RequestHandlerClass):
-        def reply(self,content,mime="application/json",*args,**kwargs):
-            if self.path=="/" and mime.startswith("text/html"):
-                content = content.replace(b"<title>KnoxDraft</title>",
-                                          f"<title>{caption}</title>".encode())
-            return super().reply(content,mime,*args,**kwargs)
-    server.RequestHandlerClass = AppPage
     proc = subprocess.Popen([*edge_args(profile),"--app="+server.url,"--window-size=1480,920"])
+    start = time.monotonic()
+    deadline = start+60
     handle = None
-    deadline = time.monotonic()+45
     while time.monotonic()<deadline:
-        handle = app_window(caption)
-        if handle:
+        handle = app_window(proc, profile)
+        if server.connected.is_set() and (handle or time.monotonic() > start+12):
             break
-        time.sleep(.2)
+        time.sleep(.15)
+    if not server.connected.is_set():
+        raise RuntimeError("Edge could not connect to KnoxDraft. Close any previous editor session and retry.")
     if not handle:
-        raise RuntimeError("Edge could not open the editor app. Close any previous desktop session and retry.")
+        # Edge can delegate the new window to a browser process it already owns.
+        # Track that tab through its authenticated session, never another process's windows.
+        if smoke:
+            raise RuntimeError("The disposable Edge process did not own the expected test window.")
+        while not server.closing.wait(.5):
+            if time.monotonic()-server.last_seen > 300:
+                return
+        return
     try:
         try:
             identity(handle)
@@ -155,13 +169,20 @@ def window(server,profile,smoke=False):
         if smoke:
             time.sleep(3)
     finally:
-        if smoke and app_window(caption)==handle:
-            ct.windll.user32.PostMessageW(win.HWND(handle),0x0010,0,0)  # WM_CLOSE
-    # Other Edge profiles and background services must not keep the host alive.
-    while ct.windll.user32.IsWindow(win.HWND(handle)):
-        if smoke and time.monotonic()>deadline:
-            raise TimeoutError("The disposable Edge window did not close.")
-        time.sleep(.25)
+        if smoke:
+            # During first run Edge can replace the initial window or show a
+            # temporary overlay. Only close windows in the disposable profile.
+            until = time.monotonic()+20
+            while (target := app_window(proc, profile)):
+                if time.monotonic() >= until:
+                    raise TimeoutError("The disposable Edge window did not close.")
+                ct.windll.user32.PostMessageW(win.HWND(target), 0x0010, 0, 0)
+                time.sleep(.5)
+    while not smoke and not server.closing.wait(.5):
+        if not ct.windll.user32.IsWindow(win.HWND(handle)):
+            handle = app_window(proc, profile)
+            if handle is None:
+                break
     if smoke:
         proc.wait(timeout=15)
 
@@ -175,7 +196,7 @@ def smoke_test(server,profile,visible):
 
     def request(path, doc=None):
         if doc is None:
-            conn.request("GET",path)
+            conn.request("GET",path,headers={"X-Mapper":server.app.key})
         else:
             conn.request("POST",path,json.dumps(doc).encode(),{"X-Mapper":server.app.key})
         response = conn.getresponse()
@@ -204,7 +225,7 @@ def smoke_test(server,profile,visible):
     previews = set()
     class Probe(server.RequestHandlerClass):
         def do_GET(self):
-            if self.path.startswith("/thumb/"):
+            if self.path.startswith("/art/") and "/thumb/" in self.path:
                 previews.add(self.path)
             super().do_GET()
     server.RequestHandlerClass = Probe
@@ -254,7 +275,7 @@ def run(mode):
         return
     from mapper_paths import DATA
     profile = DATA/"build/desktop/Edge"
-    with lock_profile(profile), serving(DATA,PORT) as server:
+    with lock_profile(profile), serving(DATA,0,mode="desktop") as server:
         window(server,profile)
 
 

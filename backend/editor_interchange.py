@@ -15,6 +15,7 @@ import json
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
+import stat
 from struct import iter_unpack
 import xml.etree.ElementTree as ET
 import zipfile
@@ -42,7 +43,9 @@ MAX_WORK = 25_000_000
 @lru_cache(maxsize=1)
 def _sheets():
     # Exclude icons, particles and oversized jumbo-tree sprite formats.
-    paths = sorted(SHEETS.glob("*/*.png"),
+    from atlas import _plain
+    paths = sorted((path for folder in SHEETS.iterdir() if _plain(folder, folder=True)
+                    for path in folder.glob("*.png") if _plain(path)),
                    key=lambda p: (p.parent.name != "Tiles2x.pack", p.name))
     return {p.stem: p for p in reversed(paths)}
 
@@ -54,9 +57,9 @@ def _sheet(name):
     special = {"jumbo_tree_01": SHEETS/"jumbo_tree_01.png",
                "vegetation_trees_01": SHEETS.parent/"vegetation_trees_01.png"}
     path = special.get(name) or _sheets().get(name)
-    if path is None or not path.is_file():
+    if path is None or not path.is_file() or path.resolve()!=path:
         raise ValueError(f"Missing mapping tilesheet {name!r}")
-    with Image.open(path) as image:
+    with Image.open(path, formats=["PNG"]) as image:
         w, h = image.size
     if w != (512 if name=="vegetation_trees_01" else 1024) or h % (w//4):
         raise ValueError(f"Unsupported sheet dimensions for {name!r} ({w} × {h})")
@@ -311,16 +314,26 @@ def _source(filename, data):
         raise ValueError("Expected a nonempty file under 64 MiB.")
     if not filename.lower().endswith(".zip"):
         return filename, {filename.casefold(): data}
+    # ZipFile builds one Python object for every central directory entry before
+    # infolist() is available. Leave headroom for incidental signatures in data.
+    if data.count(b"PK\x01\x02") > 4096:
+        raise ValueError("ZIP contains too many files. Remove artwork and caches.")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         if len(archive.infolist()) > 192:
             raise ValueError("ZIP contains too many files. Remove artwork and caches.")
         files = {}
+        seen = set()
         length = 0
         for info in archive.infolist():
             name = info.filename.replace("\\","/").casefold()
-            if (name.startswith("/") or ":" in name or ".." in name.split("/") or
-                    name in files or len(name)>500 or info.flag_bits & 1):
+            key = name.removesuffix("/")
+            mode = stat.S_IFMT(info.external_attr>>16)
+            if ("\0" in info.orig_filename or ":" in name or len(name)>500 or info.flag_bits & 1 or
+                    any(part in {"", ".", ".."} for part in key.split("/")) or key in seen or
+                    mode not in (0, stat.S_IFDIR if info.is_dir() else stat.S_IFREG) or
+                    info.external_attr & stat.FILE_ATTRIBUTE_REPARSE_POINT):
                 raise ValueError("Unsafe, duplicate or encrypted ZIP member.")
+            seen.add(key)
             if info.is_dir():
                 continue
             length += info.file_size
@@ -702,10 +715,11 @@ class _Reader:
             raw = self.sibling("ZomboidMapper.json")
         meta = {}
         if raw is not None:
-            if len(raw)>MAX_XML or raw.count(b"[")>100000:
+            if len(raw)>MAX_XML or raw.count(b"[")>100000 or raw.count(b"{")>100000:
                 raise ValueError("Invalid world metadata size.")
             meta = json.loads(raw.decode("utf-8-sig"))
-            if not isinstance(meta,dict):
+            if not isinstance(meta,dict) or any(not isinstance(meta.get(k,[]),list)
+                                                for k in ("explicitGround","zeroHeat","layerNames")):
                 raise ValueError("Invalid project metadata.")
             for k in ("name","id","spawn","ground","roads","parking"):
                 self.doc[k] = meta[k]

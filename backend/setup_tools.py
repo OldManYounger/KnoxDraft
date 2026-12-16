@@ -34,6 +34,10 @@ REQUIRED = {
 }
 MIB = 1024 * 1024
 MAX_CLI = 16 * MIB
+# SHA-256 of the sorted file checksums and relative names from the pinned
+# mapping archive. Regenerate with desktop/package_hashes.py when upgrading.
+COMPILER_DIRS = ("bin", "lua", "plugins", "tools")
+COMPILER_SHA = "dd7cef849e660ceefaaf78e217daed864fca6dc8e919ac934c3361c02d7b8bff"
 
 
 def _reserved(path):
@@ -70,12 +74,70 @@ def _check_cli(path: Path):
             raise ValueError(f"Incorrect WorldEd CLI fingerprint at {path}. Choose an empty tools folder.")
 
 
+def tree_hash(files):
+    """Hash a mapping of relative POSIX names to lowercase SHA-256 strings."""
+    rows = "".join(f"{digest}  {name}\n" for name, digest in sorted(files.items()))
+    return sha256(rows.encode("utf-8")).hexdigest()
+
+
+def _verify_suite(root: Path) -> None:
+    """Check all executable and plugin folders, including unexpected additions."""
+    _local(root)
+    stack = [root / name for name in COMPILER_DIRS if os.path.lexists(root / name)]
+    hashes = {}
+    remaining = 128 * MIB
+    entries = 1024
+    while stack:
+        path = stack.pop()
+        info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise ValueError("Links are not allowed in compiler folders.")
+        if stat.S_ISDIR(info.st_mode):
+            with os.scandir(path) as contents:
+                for entry in contents:
+                    entries -= 1
+                    if entries < 0:
+                        raise ValueError("Unexpected files in compiler folders.")
+                    stack.append(Path(entry.path))
+            continue
+        name = path.relative_to(root).as_posix()
+        if name == CLI:
+            continue  # This separate pinned download is verified by _check_cli.
+        remaining -= info.st_size
+        if remaining < 0 or len(hashes) >= 512 or not stat.S_ISREG(info.st_mode):
+            raise ValueError("Unexpected files in compiler folders.")
+        with path.open("rb") as stream:
+            hashes[name] = file_digest(stream, "sha256").hexdigest()
+    if tree_hash(hashes) != COMPILER_SHA:
+        raise ValueError("The mapping tools differ from the verified release. "
+                         "Choose an empty dependencies folder and install the pinned packages again.")
+
+
+def verify_compiler(cli: Path) -> None:
+    """Recheck the exact executable and its supporting files before every compile."""
+    path = _local(cli)
+    if path != path.parent.parent / CLI:
+        raise ValueError("Unexpected WorldEd compiler path.")
+    _check_cli(path)
+    _verify_suite(path.parent.parent)
+
+
+def compiler_environment():
+    """Keep unrelated library and Qt plugin directories out of the child process."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("QT_", "QML", "PYTHON"))}
+    if os.name == "nt":
+        system = Path(env["SYSTEMROOT"])
+        env["PATH"] = os.pathsep.join(map(str, (system / "System32", system)))
+    return env
+
+
 def check_tools(tools: Path) -> None:
     """Check an existing install without modifying it, running it or using the network."""
     tools = _local(tools)
     for folder in REQUIRED:
         _check_folder(tools / folder)
-    _check_cli(tools / "PZMappingTools" / CLI)
+    verify_compiler(tools / "PZMappingTools" / CLI)
 
 
 def _inspect(archive: ZipFile, name: str) -> int:
@@ -182,6 +244,8 @@ def prepare(*, tools: Path, suite_zip: Path | None = None, tiles_zip: Path | Non
             need_cli = not os.path.lexists(target_cli)
             if not need_cli:
                 _check_cli(target_cli)
+            if "PZMappingTools" not in archives:
+                _verify_suite(tools / "PZMappingTools")
             if not archives and not need_cli:
                 progress("Existing mapping tools and tiles verified.")
                 return
@@ -202,6 +266,8 @@ def prepare(*, tools: Path, suite_zip: Path | None = None, tiles_zip: Path | Non
                 for name, archive in archives.items():
                     progress(f"Extracting {name}...")
                     _extract(archive, stage / name)
+                    if name == "PZMappingTools":
+                        _verify_suite(stage / name)
                     moves.append((stage / name, tools / name))
                 if data:
                     inside = "PZMappingTools" in archives

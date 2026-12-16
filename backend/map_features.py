@@ -101,18 +101,25 @@ def check_features(doc):
            and i.strip(" .")==i and i!=doc["id"] for i in req) and len(set(req))==len(req),"Invalid mod requirements")
     pub=doc.get("publication",{})
     ensure(isinstance(pub,dict) and pub.keys()<={"author","description"} and
-           all(isinstance(v,str) and len(v)<=400 and not re.search(r"[\x00-\x1f]",v) for v in pub.values()),
+           all(isinstance(v,str) and len(v)<=400 and not re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]",v)
+               for v in pub.values()),
            "Invalid publication metadata")
 
 
 def validate_features(doc,catalog,issue):
     required=set(doc.get("dependencies",[]))
     if required:
-        mods=inventory()[0]["mods"]
-        for ident in required:
+        data=inventory()[0]
+        mods=data["mods"]
+        for ident in sorted(required):
+            if ident in data.get("duplicates", {}):
+                items=", ".join(data["duplicates"][ident])
+                issue("error",f"Duplicate mod ID {ident} in Workshop items {items}. Keep one provider and restart the editor.")
+                continue
             if ident not in mods:
                 issue("error","Required Build 42 mod is missing locally: "+ident)
             else:
+                issue("warning",f"Workshop item {mods[ident]['item']} supplies {ident}.")
                 for parent in mods[ident]["requires"]:
                     if parent not in required:
                         issue("error",f"{ident} also requires {parent}. Include it in the mod list.")

@@ -153,11 +153,10 @@ def build(variant, game=GAME):
     dest.mkdir(exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix=f"alder-{variant}-",dir=dest))
     print("Build:",folder,flush=True)
-    worlded.configure(game)
     source = folder/"cabin.tmx"
     scene.write_lot(source)
     pzw = worlded.project(folder,source,game)
-    worlded.compile_map(pzw,120)
+    worlded.compile_map(pzw,120,game)
     return package(scene,folder/"lots",folder)
 
 

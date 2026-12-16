@@ -4,13 +4,14 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("KnoxDraft")]
 [assembly: AssemblyProduct("KnoxDraft")]
-[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
 
 internal sealed class Locations {
     public int version = 1;
@@ -60,8 +61,44 @@ internal sealed class Locations {
 
 internal static class Launcher {
     internal static readonly string Root = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", ".."));
-    internal static readonly string Bundled = Path.Combine(Root, "build/desktop/runtime");
+    internal static readonly string Bundled = Path.Combine(Root, "build", "desktop", "runtime");
     internal static readonly string Config = Path.Combine(Root, "mapper.local.json");
+    internal static readonly string Cache = Path.Combine(Root, "build", "desktop");
+
+    // Bind the local compilation to its sources and the current Windows user.
+    // This is a cache check, not a publisher signature on the downloaded source.
+    private static void Seal(string name, string value) {
+        string dest = PortablePython.Local(Path.Combine(Cache, name + ".seal"));
+        string tmp = dest + "." + Guid.NewGuid().ToString("N");
+        byte[] data = ProtectedData.Protect(Encoding.ASCII.GetBytes(name + ":" + value),
+                                           null, DataProtectionScope.CurrentUser);
+        using (var f = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write)) f.Write(data, 0, data.Length);
+        try {
+            if (File.Exists(dest)) File.Replace(tmp, dest, null);
+            else File.Move(tmp, dest);
+        } finally {
+            File.Delete(tmp);
+        }
+    }
+
+    private static void SealBuild() {
+        var hashes = new StringBuilder();
+        using (var sha = new SHA256CryptoServiceProvider()) {
+            foreach (string path in new[] {typeof(Launcher).Assembly.Location,
+                Path.Combine(Root, "desktop", "Launcher.cs"), Path.Combine(Root, "desktop", "SetupWindow.cs"),
+                Path.Combine(Root, "desktop", "PortablePython.cs")}) {
+                using (var file = File.OpenRead(PortablePython.Local(path)))
+                    hashes.Append(BitConverter.ToString(sha.ComputeHash(file)));
+            }
+        }
+        // Only desktop/build.py supplies the developer fingerprint. Keep this
+        // separate so a normal source refresh can still use the verified bundle.
+        using (var manifest = typeof(Launcher).Assembly.GetManifestResourceStream("DeveloperRuntime.sha256")) {
+            if (manifest != null)
+                using (var reader = new StreamReader(manifest)) Seal("runtime", reader.ReadToEnd().Trim());
+        }
+        Seal("launcher", hashes.ToString());
+    }
 
     internal static int Python(Locations paths, string mode, object payload, Action<string> progress) {
         bool setup = mode == "--configure" || mode == "--check";
@@ -74,6 +111,7 @@ internal static class Launcher {
         info.RedirectStandardError = setup;
         info.RedirectStandardOutput = setup;
         if (setup) info.StandardOutputEncoding = Encoding.UTF8;
+        using (PortablePython.OpenVerified(paths.Runtime()))
         using (var host = Process.Start(info)) {
             if (setup) {
                 var error = host.StandardError.ReadToEndAsync();
@@ -100,6 +138,10 @@ internal static class Launcher {
     [STAThread]
     static int Main(string[] args) {
         string mode = args.Length == 0 ? "--desktop" : args[0];
+        if (args.Length == 1 && mode == "--seal-cache") {
+            try { SealBuild(); return 0; }
+            catch (Exception) { return 1; }
+        }
         bool test = mode == "--smoke" || mode == "--window-smoke";
         if (args.Length > 1 || (!test && mode != "--desktop" && mode != "--browser" &&
                                mode != "--setup" && mode != "--alder" && mode != "--check")) return 2;
@@ -116,8 +158,6 @@ internal static class Launcher {
                     if (paths == null || paths.version != 1) throw new IOException("Invalid saved settings.");
                     if (mode != "--setup") {
                         paths.Validate();
-                        if (!PortablePython.Available(paths.Runtime()))
-                            throw new IOException("The private runtime is missing or incomplete.");
                         Python(paths,"--check",null,null);
                     }
                 }

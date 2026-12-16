@@ -8,7 +8,8 @@ can never count an old header as a successful conversion.
 from __future__ import annotations
 
 import argparse
-import hashlib
+from contextlib import contextmanager
+import shutil
 import json
 import struct
 import subprocess
@@ -23,17 +24,31 @@ if __name__ == "__main__":
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from mapper_paths import ROOT, GAME, SUITE, TILES
+from setup_tools import COMPILER_DIRS, compiler_environment, verify_compiler
 CLI = SUITE / "bin" / "PZWorldEd_cli.exe"
-# https://github.com/spytheeuclidean-a11y/knoxmap/blob/main/knoxmap_setup.py
-CLI_SHA256 = "dbae186f1f1f541decd123604ec9fc822d930f8f7c1ec8b17c1b89874628f3e2"
 SPEC = json.loads((ROOT / "test-projects/alder-rest.json").read_text(encoding="utf-8"))
 CELL = tuple(SPEC["cell"])
 # Three northwest padding squares compensate for WorldEd's upper-floor projection.
 LOT_OFFSET = tuple(i - 3 for i in SPEC["house"][:2])
 
 
-def configure(game: Path) -> None:
-    """Use the installation-local settings file, never an editor in AppData."""
+@contextmanager
+def private_compiler(game: Path):
+    """Run the verified compiler with job-local settings, independent of interactive WorldEd."""
+    verify_compiler(CLI)
+    with tempfile.TemporaryDirectory(dir=SUITE.parent, prefix=".knoxdraft-compiler-") as name:
+        folder = Path(name)
+        if folder.resolve() != folder:
+            raise ValueError("Unsafe temporary compiler folder.")
+        for directory in COMPILER_DIRS:
+            shutil.copytree(SUITE/directory, folder/directory, symlinks=True)
+        _configure(game, folder)
+        binary = folder / CLI.relative_to(SUITE)
+        verify_compiler(binary)
+        yield binary, compiler_environment()
+
+
+def _configure(game: Path, folder: Path) -> None:
     config = SUITE / "config"
     paths = {
         "ConfigDirectory": config,
@@ -45,20 +60,18 @@ def configure(game: Path) -> None:
                  game / "media" / "tile_definitions" / "newtiledefinitions.tiles"]:
         if not path.is_file():
             raise FileNotFoundError(path)
-    settings = SUITE / "settings" / "PZTools.ini"
+    settings = folder / "settings" / "PZTools.ini"
     settings.parent.mkdir(exist_ok=True)
-    # Preserve all other options if a previous run or interactive session added them.
     from configparser import RawConfigParser
-    ini = RawConfigParser(strict=False)
+    ini = RawConfigParser()
     ini.optionxform = str
-    ini.read(settings, encoding="utf-8-sig")
     for section in ("%General", "Paths"):
         if not ini.has_section(section):
             ini.add_section(section)
     ini.set("%General", "SettingsSchema", "2")
     for key, value in paths.items():
         ini.set("Paths", key, value.resolve().as_posix())
-    with settings.open("w", encoding="utf-8") as handle:
+    with settings.open("x", encoding="utf-8") as handle:
         ini.write(handle, space_around_delimiters=False)
 
 
@@ -114,20 +127,18 @@ def project(folder: Path, lot: Path | None, game: Path) -> Path:
     return pzw
 
 
-def compile_map(pzw: Path, timeout: int) -> None:
-    if hashlib.sha256(CLI.read_bytes()).hexdigest() != CLI_SHA256:
-        raise ValueError(f"Unexpected WorldEd CLI fingerprint at {CLI}")
+def compile_map(pzw: Path, timeout: int, game=GAME) -> None:
     lots = pzw.parent / "lots"
     if any(lots.iterdir()):
         raise ValueError("Refusing to use a populated export directory")
     log = pzw.with_suffix(".log")
-    with log.open("wb") as handle:
-        result = subprocess.run([str(CLI), f"--generate-map={pzw.as_posix()}"],
+    with private_compiler(game) as (exe, env), log.open("wb") as handle:
+        result = subprocess.run([str(exe), f"--generate-map={pzw.as_posix()}"],
                                 stdout=handle, stderr=subprocess.STDOUT,
-                                cwd=CLI.parent, timeout=timeout,
+                                cwd=exe.parent, env=env, timeout=timeout,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if result.returncode:
-        raise RuntimeError(f"WorldEd exited with {result.returncode}. See {log} and {SUITE}/settings")
+        raise RuntimeError(f"WorldEd exited with {result.returncode}. See {log}")
     if "Generate Lots wrote 1 of 1 cells" not in log.read_text(encoding="utf-8", errors="replace"):
         raise RuntimeError(f"WorldEd did not confirm the complete export. See {log}")
     base = f"{CELL[0]}_{CELL[1]}"
@@ -154,14 +165,13 @@ def main() -> None:
     parser.add_argument("--compile", action="store_true", help="Run the pinned WorldEd CLI")
     parser.add_argument("--timeout", type=int, default=180, help="Compiler timeout in seconds")
     args = parser.parse_args()
-    configure(args.game)
     staging = ROOT / "build" / "worlded"
     staging.mkdir(exist_ok=True, parents=True)
     folder = Path(tempfile.mkdtemp(prefix="reference-", dir=staging))
     pzw = project(folder, args.lot, args.game)
     print("Project:", pzw, flush=True)
     if args.compile:
-        compile_map(pzw, args.timeout)
+        compile_map(pzw, args.timeout, args.game)
 
 
 if __name__ == "__main__":

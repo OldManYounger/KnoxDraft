@@ -1,14 +1,17 @@
 # SPDX-License-Identifier: MPL-2.0
 """KnoxDraft loopback service. Launch with python backend/mapper.py."""
 import argparse
+from hashlib import file_digest, sha256
 import gzip
 import json
 import secrets
-
 import threading
 import traceback
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+import time
+from local_session import LocalServer, LEGACY_PORT, legacy_bridge, matches
+from storage import Storage
 from pathlib import Path
 from urllib.parse import urlsplit, unquote, parse_qs
 from uuid import uuid4
@@ -31,6 +34,9 @@ class App:
         ensure(self.builds.resolve().is_relative_to(root.resolve()),"Build folder outside project")
         self.key = secrets.token_urlsafe(24)
         self.jobs = {}
+        self.proofs = {}
+        self.storage = Storage(root, self.jobs)
+        self.launching = threading.Lock()
         self.guard = threading.Lock()
         self.compiling = threading.Lock()
         self.index = None
@@ -53,6 +59,10 @@ class App:
         issues = validate(doc,catalog())
         ensure(not any(i["level"]=="error" for i in issues),"Fix the validation errors before exporting.")
         ensure(self.compiling.acquire(False),"Another export is still running.")
+        if len(self.jobs) >= 64:
+            expired = next(iter(self.jobs))
+            self.jobs.pop(expired)
+            self.proofs.pop(expired, None)
         key = uuid4().hex
         job = self.jobs[key] = dict(key=key,status="working",messages=[],id=doc["id"])
         folder = self.builds/key
@@ -63,11 +73,20 @@ class App:
                 def progress(s):
                     job["messages"].append(str(s))
                 progress("Preparing project")
-                result = editor_export.build(doc, folder, progress)
-                for filename in ("local.zip","Workshop.zip"):
-                    ensure((folder/filename).is_file(),f"Missing {filename}")
+                proof = {}
+                result = editor_export.build(doc, folder, progress, proof=proof)
+                archives = {}
+                for name in ("local.zip", "Workshop.zip", "native.zip"):
+                    path = folder/name
+                    if name == "native.zip" and not path.exists():
+                        continue
+                    ensure(path.is_file() and path.resolve() == path, f"Missing {name}")
+                    with path.open("rb") as stream:
+                        archives[name] = (path.stat().st_size, file_digest(stream, "sha256").digest())
+                self.proofs[key] = dict(proof, archives=archives)
                 job["result"] = json.loads(json.dumps(result,default=str))
                 job["path"] = str(folder)
+                self.storage.mark_export(key)
                 job["status"] = "done"
             except Exception as exc:
                 traceback.print_exc()
@@ -84,22 +103,55 @@ class App:
         ensure(not ready or job["status"]=="done","Build not complete")
         return job
 
+    def download(self, key, name):
+        self.get_job(key, True)
+        expected = self.proofs.get(key, {}).get("archives", {}).get(name)
+        path = self.builds/key/name
+        error = "This download is missing or changed. Export the project again."
+        ensure(expected and path.resolve() == path and path.is_file(), error)
+        size, digest = expected
+        ensure(path.stat().st_size == size, error)
+        with path.open("rb") as stream:
+            data = stream.read(size+1)
+        ensure(len(data) == size and sha256(data).digest() == digest, error)
+        return data
+
     def launch(self,key):
         import editor_export
         job = self.get_job(key,True)
-        with self.guard:
-            ensure("launched" not in job,"Already launched from this build. Export again for a new profile.")
-            job["launched"] = editor_export.launch(self.builds/key, job["id"])
+        ensure(self.launching.acquire(False), "A game launch is already pending.")
+        try:
+            ensure("launched" not in job, "Already launched from this build. Export again for a new profile.")
+            proof = self.proofs.get(key)
+            ensure(proof, "Build verification expired. Export again.")
+            if not editor_export.confirm_launch(job["id"]):
+                return {"cancelled": True}
+            ensure(self.key, "The editor session has ended.")
+            job["launched"] = editor_export.launch(self.builds/key, job["id"], proof)
+            self.storage.mark_play(job["launched"])
             return job["launched"]
+        finally:
+            self.launching.release()
 
 
-class EditorServer(ThreadingHTTPServer):
-    daemon_threads = True
-    request_queue_size = 64
-    def __init__(self,port,root=DATA):
+class EditorServer(LocalServer):
+    def __init__(self, port=0, root=DATA, *, mode=None):
         self.app = App(root)
-        super().__init__(("127.0.0.1",port),Handler)
-        self.url = f"http://127.0.0.1:{self.server_port}"
+        self.mode = mode
+        self.legacy_started = False
+        super().__init__(port, Handler)
+
+    def connect(self):
+        self.presence()
+        source = self.mode
+        if (not source or self.legacy_started or
+                source in self.app.storage.preferences().get("migrated", [])):
+            return {}
+        self.legacy_started = True
+        try:
+            return dict(legacy=legacy_bridge(self.origin, source), source=source)
+        except OSError:
+            return dict(retry="Close the previous editor and restart to import older preferences.")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -116,7 +168,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Cross-Origin-Resource-Policy","same-origin")
         self.send_header("X-Frame-Options","DENY")
-        self.send_header("Content-Security-Policy","default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
+        frame = f"http://127.0.0.1:{LEGACY_PORT[self.server.mode]}" if self.server.mode else "'none'"
+        self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; "
+                         "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; "
+                         "base-uri 'none'; form-action 'none'; frame-src " + frame)
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
         self.send_header("Cache-Control","private, max-age=86400" if cache else "no-store")
         if compressed:
             self.send_header("Content-Encoding","gzip")
@@ -127,26 +185,85 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def handle_request(self):
-        app = self.server.app
+        server = self.server
+        host = self.headers.get_all("Host", [])
+        origins = self.headers.get_all("Origin", [])
+        if (host != [server.origin[7:]] or origins not in ([], [server.origin])
+                or self.headers.get("Sec-Fetch-Site") == "cross-site" or len(self.path) > 4096):
+            return self.reject()
         url = urlsplit(self.path)
         path = url.path
-        params = parse_qs(url.query)
-        key = params.get("key",[""])[0]
-        if self.headers.get("Host")!=self.server.url[7:] or self.headers.get("Origin",self.server.url)!=self.server.url:
-            self.close_connection=True
-            return self.reply({"error":"Open the local editor URL."},status=403)
-        if self.command=="GET":
-            if path=="/":
-                html=(ROOT/"frontend/index.html").read_text(encoding="utf-8")
-                return self.reply(html.replace("__TOKEN__",app.key).encode(),"text/html; charset=utf-8")
+        if url.scheme or url.netloc or self.headers.get_all("Transfer-Encoding"):
+            return self.reject()
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths)>1 or (lengths and (not lengths[0].isdigit() or len(lengths[0])>10)):
+            return self.reject()
+        size = int(lengths[0]) if lengths else 0
+        if self.command == "POST" and path == "/session":
+            if size or origins != [server.origin]:
+                return self.reject()
+            result = server.exchange(self.headers.get("X-Knox-Launch"))
+            return self.reply(result) if result else self.reject()
+        if self.command == "GET":
+            if size:
+                return self.reject()
+            if path == "/":
+                return self.reply((ROOT/"frontend/index.html").read_bytes(),"text/html; charset=utf-8")
             if path in {"/app.js","/icons.js","/style.css","/render.js","/overview.js","/model.js","/assets.js","/doors.js","/mark.svg",
                         "/transforms.js","/transforms.css","/buildings.js","/buildings.css","/rooms.js","/author.js","/author.css",
-                        "/zones.js","/zone_tool.js","/zones.css","/zone_editor.js","/zone_changes.js",
+                        "/zones.js","/zones.css","/zone_tool.js","/zone_editor.js","/zone_changes.js",
                         "/vehicle_editor.js","/vehicles.css","/zone_editor.css","/zone_list.js",
                         "/forest.js","/foliage.js","/forest_panel.js","/forest.css","/tree_preview.js",
-                        "/loot.js","/loot_rules.js","/loot.css","/tile_sets.js","/matches.js","/matches.css"}:
+                        "/loot.js","/loot_rules.js","/loot.css","/tile_sets.js","/matches.js","/matches.css",
+                        "/session.js","/storage.js","/storage.css"}:
                 return self.reply((ROOT/"frontend"/path[1:]).read_bytes(),
                                   {".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"}[Path(path).suffix])
+        if self.command == "GET" and path.startswith("/art/"):
+            # Image elements cannot send custom headers. This independent key
+            # grants access only to rendered artwork, never to projects or commands.
+            token, _, tail = path[5:].partition("/")
+            path = "/" + tail
+            if not matches(token,server.media_key) or not (
+                    path.startswith(("/thumb/","/sheet/","/tree/")) or path=="/api/atlas.png"):
+                return self.reject()
+        elif not matches(self.headers.get("X-Mapper"),server.app.key):
+            return self.reject()
+        if self.command=="POST" and not 0<size<=MAX_BYTES+1024:
+            return self.reject(413, "File exceeds the 64 MiB limit or is empty.")
+        if path in ("/api/active","/api/leaving","/api/connected") and size>128:
+            return self.reject()
+        large = size > 4*1024*1024 or path in ("/api/file", "/api/load", "/api/startup", "/api/vanilla", "/api/import")
+        if self.command=="POST" or large or path in ("/api/atlas", "/api/storage", "/api/list", "/api/prefabs", "/api/preferences"):
+            if not server.work.acquire(timeout=2):
+                return self.reject(503, "The editor is busy. Please retry in a moment.")
+            acquired = False
+            try:
+                if large:
+                    acquired = server.large.acquire(timeout=2)
+                    if not acquired:
+                        return self.reject(503, "Finish another large import or download and try again.")
+                return self.dispatch(path, url.query, size)
+            finally:
+                if acquired:
+                    server.large.release()
+                server.work.release()
+        return self.dispatch(path, url.query, size)
+
+    def reject(self, status=403, reason="Open KnoxDraft from its launcher. The editor session is private."):
+        self.close_connection = True
+        return self.reply({"error":reason}, status=status)
+
+    def dispatch(self, path, query, size):
+        app = self.server.app
+        params = parse_qs(query, max_num_fields=20)
+        key = params.get("key",[""])[0]
+        if self.command=="GET":
+            if path=="/api/preferences":
+                return self.reply(app.storage.preferences())
+            if path=="/api/prefabs":
+                return self.reply(app.storage.prefabs())
+            if path=="/api/storage":
+                return self.reply(app.storage.report())
             if path=="/api/forest-brushes":
                 from forest_store import brushes
                 return self.reply(brushes(app.store))
@@ -181,15 +298,26 @@ class Handler(BaseHTTPRequestHandler):
             if path=="/api/job":
                 return self.reply(app.get_job(key))
             if path=="/api/file":
-                app.get_job(key,True)
                 name="native.zip" if "native" in params else "Workshop.zip" if "workshop" in params else "local.zip"
-                return self.reply((app.builds/key/name).read_bytes(),"application/zip",download=name)
+                return self.reply(app.download(key,name),"application/zip",download=name)
         if self.command=="POST":
-            size = int(self.headers.get("Content-Length",0))
-            if self.headers.get("X-Mapper")!=app.key or not 0<size<=MAX_BYTES+1024:
-                self.close_connection=True
-                return self.reply({"error":"Invalid editor session or size. Reload the editor or check your file."},status=403)
-            body = self.rfile.read(size)
+            deadline = time.monotonic()+45
+            body = bytearray()
+            while len(body) < size:
+                remaining = deadline-time.monotonic()
+                if remaining <= 0:
+                    return self.reject(408,"Request timeout.")
+                self.connection.settimeout(min(15,remaining))
+                chunk = self.rfile.read1(min(262144, size-len(body)))
+                if not chunk:
+                    return self.reject(400,"Incomplete request.")
+                body.extend(chunk)
+            self.connection.settimeout(15)
+            if path=="/api/connected":
+                return self.reply(self.server.connect())
+            if path in ("/api/active","/api/leaving"):
+                self.server.presence(path.endswith("/leaving"))
+                return self.reply({})
             if path=="/api/custom":
                 from editor_assets import add_custom
                 result=add_custom(params.get("name",[""])[0],params.get("owner",[""])[0],body)
@@ -205,6 +333,10 @@ class Handler(BaseHTTPRequestHandler):
                 doc,warnings = import_project(name,body)
                 return self.reply({"project":restore_room_sources(check(doc)),"warnings":warnings})
             data=json.loads(body)
+            if path=="/api/preferences":
+                return self.reply(app.storage.save(data))
+            if path=="/api/storage":
+                return self.reply(app.storage.action(data))
             if path=="/api/forest-brushes":
                 from forest_store import brushes
                 return self.reply(brushes(app.store,data))
@@ -268,6 +400,9 @@ class Handler(BaseHTTPRequestHandler):
                 from editor_interchange import export_project
                 return self.reply(export_project(check(data)),"application/zip",download="editable.zip")
             if path=="/api/build":
+                # The review action is separate from the imported project itself.
+                if isinstance(data,dict) and data.get("dependencies"):
+                    ensure(params.get("providers") == ["reviewed"], "Review the Workshop items before building.")
                 return self.reply(app.start(data))
             if path=="/api/launch":
                 return self.reply(app.launch(key))
@@ -279,32 +414,38 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError,ConnectionAbortedError):
             pass
         except Exception as e:
-            if not isinstance(e,(ValueError,KeyError,FileNotFoundError)):
+            self.close_connection = True
+            if isinstance(e, (ValueError, KeyError, FileNotFoundError)):
+                self.reply({"error":str(e)[:1200] or "Invalid data"},status=400)
+            else:
                 traceback.print_exc()
-            self.reply({"error":str(e)[:1200] or "Invalid data"},status=400)
+                self.reply({"error":"Could not complete the request. Check the local editor log."},status=400)
     do_POST = do_GET
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port",type=int,default=5173)
+    parser.add_argument("--port",type=int,default=0)
     parser.add_argument("--no-browser",action="store_true")
     parser.add_argument("--sandbox",action="store_true",help="Use a separate, throwaway project store")
     args=parser.parse_args()
     root=ROOT/"build"/"browser-tests" if args.sandbox else DATA
     try:
-        instance=EditorServer(args.port,root)
+        instance=EditorServer(args.port,root,mode=None if args.sandbox else "browser")
     except OSError as exc:
         if args.no_browser or getattr(exc, "winerror", None) not in (10048,10013):
             raise
-        print("Preferred port unavailable. Using a temporary local port for this window.")
-        instance=EditorServer(0,root)
+        instance=EditorServer(0,root,mode=None if args.sandbox else "browser")
     with instance as server:
-        print(f"KnoxDraft   {server.url}\nKeep this window open while editing. Press Ctrl+C to close.",flush=True)
-        if not args.no_browser:
-            webbrowser.open(server.url)
+        server.timeout = .5
+        print("Keep this window open while editing. Press Ctrl+C to close.", flush=True)
+        if args.no_browser or not webbrowser.open(server.url):
+            print("Private one-time link (expires in two minutes):", server.url, flush=True)
         try:
-            server.serve_forever()
+            while not server.closing.is_set():
+                server.handle_request()
+                if not server.connected.is_set() and time.monotonic()-server.last_seen>150:
+                    break
         except KeyboardInterrupt:
             pass
 

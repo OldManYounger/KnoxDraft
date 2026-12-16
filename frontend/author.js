@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Atlas navigation and copy-on-import. The API accepts coordinates only.
 import {installZoneEditor} from "./zone_editor.js"
+import {mediaPath} from "./session.js"
 import {zoneList} from "./zone_list.js"
 const $=q=>document.querySelector(q)
 const $$=q=>[...document.querySelectorAll(q)]
@@ -140,7 +141,7 @@ export function installAuthor(ctx){
         notice("Independent copy created · Source files are read-only")
       })
     }
-    img.onload=draw;img.src="/api/atlas.png";draw()
+    img.onload=draw;img.src=mediaPath("/api/atlas.png");draw()
   }
   actions.atlas=async()=>{if(await ready())atlas()}
   actions.source=async()=>{
@@ -149,14 +150,15 @@ export function installAuthor(ctx){
     modal("Checking installed source",'<div id="comparison" class="progress"></div>')
     const target=$("#comparison"),diff=await api("diff",d)
     if(!target.isConnected||!dialog.open)return
+    const missing=Array.isArray(v.stats.missing)?v.stats.missing.length:0
     modal("Vanilla copy · "+v.origin.join(", "),'<p class="good">Installed source hashes match. Changes apply to this project only.</p>'+
-      prop("Cells",v.size.join(" × "))+prop("Original buildings / rooms",v.stats.buildings+" / "+v.stats.rooms)+
-      prop("Original tiles",v.stats.tiles.toLocaleString())+prop("Tile positions changed",diff.squares.toLocaleString())+
+      prop("Cells",v.size.join(" × "))+prop("Original buildings / rooms",(v.stats.buildings??"—")+" / "+(v.stats.rooms??"—"))+
+      prop("Original tiles",v.stats.tiles?.toLocaleString()??"—")+prop("Tile positions changed",diff.squares.toLocaleString())+
       prop("Room geometry",diff.rooms?"Changed":"Original")+prop("Zombie heat",diff.heat?"Changed":"Original")+
       prop("Added zones and map features",(d.gameplay||[]).length+d.roads.length+d.parking.length)+
       prop("Removed vanilla zones",d.removedZones?.length||0)+
       prop("Edited vanilla zones",Object.keys(d.editedZones||{}).length)+
-      (v.stats.missing.length?'<p class="warn">'+v.stats.missing.length+' IDs use preview substitutes or placeholders. Original IDs survive export.</p>':"")+
+      (missing?'<p class="warn">'+esc(missing)+' IDs use preview substitutes or placeholders. Original IDs survive export.</p>':"")+
       '<div class="list" id="diff">'+diff.changes.map(([[x,y,z],entries],i)=>'<button data-change="'+i+'"><span>'+coords(x,y)+' · Z '+z+
       '<small>'+Object.entries(entries).map(([layer,[a,b]])=>esc(layer+" · "+(a||"empty")+" → "+(b||"empty"))).join("<br>")+'</small></span></button>').join("")+
       '</div><small>Shows the first 100 changed positions. Build for a file-by-file comparison.</small>',btn("close","Done",null,"primary"))
@@ -273,16 +275,19 @@ export function installAuthor(ctx){
     if(!await ready())return
     const d=s.world.doc
     const req=new Set(d.dependencies||[])
+    const duplicateIds=Object.keys(index.duplicates||{})
     modal("Mod details and dependencies",field("credit","Author",d.publication?.author||"",'maxlength="100"')+
       field("desc","Description",d.publication?.description||"",'maxlength="400"')+
       '<h3>Required Build 42 mods</h3><p>Choose installed providers. Dependencies are referenced by ID. Only standalone maps support the isolated game launcher.</p>'+
+      (index.skipped?'<p class="warn">Skipped '+esc(index.skipped)+' unsupported or unreadable Workshop entries.</p>':"")+
+      (duplicateIds.length?'<p class="warn">Duplicate mod IDs are unavailable. Keep one copy of each and restart the editor. '+esc(duplicateIds.slice(0,10).join(", "))+(duplicateIds.length>10?"…":"")+'</p>':"")+
       '<input id="provider-query" placeholder="Filter mods…"><div id="providers" class="list"></div><small id="requires"></small>',
       btn("close","Cancel",null,"button")+btnOk("Apply","apply-mod"))
     function list(){
       const q=$("#provider-query").value.toLowerCase()
       const mods=[...new Set([...req,...Object.keys(index.mods)])].filter(k=>(k+" "+(index.mods[k]?.title||"")).toLowerCase().includes(q))
       $("#providers").innerHTML=mods.map((k,i)=>'<label class="require"><input type="checkbox" data-mod="'+i+'" '+(req.has(k)?"checked":"")+'>'+
-        esc(k)+'<small>'+esc(index.mods[k]?.item||"missing")+'</small></label>').join("")
+        esc(k)+'<small>'+esc(index.mods[k]?.item||(Object.hasOwn(index.duplicates||{},k)?"duplicate":"missing"))+'</small></label>').join("")
       const summarize=()=>$("#requires").textContent="Selected · "+([...req].join(", ")||"None")
       for(const el of $$("[data-mod]"))el.onchange=()=>{
         const id=mods[el.dataset.mod]
@@ -305,14 +310,15 @@ export function installAuthor(ctx){
   }
   actions.custom=async()=>{
     if(!await ready())return
-    const options=Object.entries(index.mods).filter(([,m])=>m.tiledefs.length).map(([id])=>option(id)).join("")
+    const options=Object.entries(index.mods).filter(([,m])=>m.tiledefs.length).map(([id,m])=>option(id,id+" · Workshop "+m.item)).join("")
     modal("Register a custom tileset",'<p>Select the installed mod that supplies the in-game textures. Choose its matching mapping sheet in PNG format, eight tiles wide and 256 pixels per row.</p>'+
       '<label>Installed provider<select id="provider">'+options+'</select></label><p></p><label>Mapping sheet<input type="file" accept=".png" id="sheet-png"></label>'+
-      '<p>Keep the sheet’s original filename. Its name must match the provider’s tile definition. Registration saves this project and reloads the catalog. Add the provider under Map → Mod details before exporting.</p>',
+      '<p>Choose a trusted provider. Registration stores the PNG and its provider ID in Tiles/2x/Custom.pack under Dependencies, saves this project and reloads the catalog. Keep the original filename and add the provider under Map → Mod details before exporting.</p>',
       btn("close","Cancel",null,"button")+btnOk("Register and reload","register-sheet"))
     $("#register-sheet").onclick=async e=>{
       const file=$("#sheet-png").files[0],id=$("#provider").value
       if(!id||!file)return fail(Error("Select a provider and a mapping sheet first."))
+      if(file.size>16*1024*1024)return fail(Error("Choose a PNG of 16 MiB or less."))
       const b=e.currentTarget;b.disabled=true
       try{
         await save()

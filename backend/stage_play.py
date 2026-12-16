@@ -8,6 +8,7 @@ import shutil
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from alder import ROOT, Scene
+from mapper_paths import DATA
 from build_cell import require, verify, write
 
 
@@ -37,9 +38,9 @@ def stage(folder, run, name):
     verify(scene,mod/"common/media/maps"/scene.spec["map"])
 
     out = ROOT/"dist"/name
-    profile = ROOT/"test-environment"/name
+    profile = DATA/"test-environment"/name
     require(not out.exists() and not profile.exists(),"Choose a new name to preserve existing builds and saves")
-    require(out.resolve().is_relative_to(ROOT) and profile.resolve().is_relative_to(ROOT),"External path")
+    require(out.resolve().is_relative_to(ROOT) and profile.resolve() == profile,"External path")
     out.mkdir(parents=True)
     shutil.copytree(item,out/"Workshop"/item.name)
     shutil.copytree(mod,profile/"mods"/mod_id)
@@ -57,6 +58,9 @@ def stage(folder, run, name):
             require({n.split("/",1)[1]:sha256(z.read(n)).hexdigest() for n in z.namelist()}
                     ==digests(source),"Unexpected ZIP content")
     write(out/"verified.json",json.dumps(dict(build=folder.name,test=run.name,files=hashes),indent=2))
+    if name == "AlderRest":
+        from staged_sample import record
+        record(profile, hashes)
     print("Staged",out,"and",profile)
 
 

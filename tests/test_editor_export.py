@@ -48,7 +48,8 @@ class EditorExportTest(TestCase):
             self.addCleanup(mock.stop)
 
     def export(self):
-        return exporter.build(self.doc, self.folder, lambda _: None)
+        self.proof = {}
+        return exporter.build(self.doc, self.folder, lambda _: None, proof=self.proof)
 
     def test_local_and_workshop_zip(self):
         result = self.export()
@@ -97,7 +98,7 @@ class EditorExportTest(TestCase):
         (self.root/"ProjectZomboid64.exe").touch()
         popen.return_value.pid = 123
         with patch.object(Path, "home", side_effect=AssertionError("Unexpected player profile lookup")):
-            profile = exporter.launch(self.folder, self.doc["id"])
+            profile = exporter.launch(self.folder, self.doc["id"], self.proof)
         self.assertEqual(profile["pid"], 123)
         path = Path(profile["path"])
         self.assertEqual(path.parent, self.root/"test-environment")
@@ -111,8 +112,12 @@ class EditorExportTest(TestCase):
         self.assertEqual(exporter._digests(path/"mods/ZM_MapTest"),
                          json.loads((self.folder/"checks.json").read_text())["sha256"])
         (self.folder/"local/ZM_MapTest/42/mod.info").write_text("changed")
+        # Changing the adjacent report too cannot authorize a modified package.
+        report = json.loads((self.folder/"checks.json").read_bytes())
+        report["sha256"] = exporter._digests(self.folder/"local/ZM_MapTest")
+        (self.folder/"checks.json").write_text(json.dumps(report))
         with self.assertRaisesRegex(ValueError, "changed"):
-            exporter.launch(self.folder, self.doc["id"])
+            exporter.launch(self.folder, self.doc["id"], self.proof)
         self.assertEqual(popen.call_count, 1)
 
     def test_probe_reads_only_explicit_terms_setting(self):

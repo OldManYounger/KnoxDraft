@@ -17,3 +17,7 @@ Get-FileHash -LiteralPath .\tilesheets_42.22.zip -Algorithm SHA256
 ```
 
 If the hash differs, verify the source and package version before proceeding. The installer pins are in [setup_tools.py](../backend/setup_tools.py) and [PortablePython.cs](../desktop/PortablePython.cs).
+
+On subsequent launches KnoxDraft checks the installed private Python runtime and Pillow against an inventory of the pinned package contents. WorldEd checks include the command-line compiler and files in `bin`, `lua`, `plugins` and `tools`. Use a separate installation for custom WorldEd plugins. The game and user-editable artwork remain separate.
+
+To reproduce the installed-file fingerprints from the original mapping tools archive, embedded Python ZIP and Pillow wheel, put those packages together in a folder and run `python -B desktop/package_hashes.py <folder>`. This reads the packages without executing them. The locally built developer bundle uses a separate Windows account record created by `desktop/build.py` from a trusted development environment.

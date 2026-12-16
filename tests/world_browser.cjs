@@ -7,7 +7,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 const base=path.resolve(__dirname,"../build/world-tests")
 const file=name=>path.join(base,name)
 const url=process.env.MAPPER_TEST_URL
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 async function test(){
   const errors=[]
   // Repeated canvas reads can migrate between GPU and software and round channels
@@ -31,11 +31,21 @@ async function test(){
     const rect=document.querySelector("#scene").getBoundingClientRect()
     return [u+rect.left,v+rect.top]
   },[x,y])
-  const build=async()=>{
+  const build=async(withProvider=false)=>{
     await act("export")
     const note=loc("dialog[open] .distribution-warning")
     assert.match(await note.innerText(),/vanilla map data.*complete cells.*redistribute/is)
     assert.equal(await note.locator("a").getAttribute("href"),"https://projectzomboid.com/blog/support/terms-conditions/")
+    const trust=loc("#trust-providers"),submit=loc('dialog [data-action="build"]')
+    if(withProvider){
+      assert.match(await loc("dialog .log").textContent(),/Workshop item 2 supplies ZMTestTiles/)
+      assert.equal(await submit.isDisabled(),true)
+      await trust.check()
+      assert.equal(await submit.isEnabled(),true)
+      await trust.uncheck()
+      assert.equal(await submit.isDisabled(),true)
+      await trust.check()
+    }else assert.equal(await trust.count(),0)
     await act("build")
     await loc("#job .good, #job .error").first().waitFor({timeout:120000})
     assert.match(await loc("#job .distribution-warning").innerText(),/vanilla map data.*complete cells/is)
@@ -86,7 +96,7 @@ async function test(){
     assert.equal(a.summary.heatChanges?.chunks??0,0)
     assert.equal(await loc("#heat-changes").count(),0)
     assert.equal(a.report.cells.length,2)
-    const [download]=await Promise.all([page.waitForEvent("download"),click('dialog a[href*="native=1"]')])
+    const [download]=await Promise.all([page.waitForEvent("download"),page.getByRole("link",{name:"Native ZIP"}).click()])
     await download.saveAs(file("native.zip"))
     assert.deepEqual(fs.readFileSync(file("native.zip")),fs.readFileSync(path.join(a.folder,"native.zip")))
     await shot("unchanged");await close()
@@ -148,6 +158,7 @@ async function test(){
     await page.selectOption("#loot-room","kitchen")
     assert.ok((await loc("#lot-preview").textContent()).length>50)
     await close();await map("modsettings")
+    await loc("#providers label").filter({hasText:"ZMTestTiles"}).locator("input").check()
     await page.fill("#credit","Mapper Test");await click("#apply-mod")
     await loc("dialog").waitFor({state:"hidden"})
     await act("save");await waitSaved()
@@ -159,7 +170,9 @@ async function test(){
     assert.match(await warning.textContent(),/2 changed chunks.*208\/255.*thousands/)
     await warning.locator("[data-jump]").click()
     assert.deepEqual(await page.evaluate(()=>[mapper.view.x,mapper.view.y]),[20.5,236.5])
-    const b=await build()
+    const b=await build(true)
+    assert.match(fs.readFileSync(path.join(b.folder,"local",id,"42/mod.info"),"utf8"),/^require=ZMTestTiles$/m)
+    console.log("PASS dependency review and approved Workshop ID in the edited mod")
     assert.equal(b.summary.native.edits,1)
     assert.equal(b.summary.heatChanges.chunks,2)
     assert.equal(b.summary.heatChanges.peak,208)

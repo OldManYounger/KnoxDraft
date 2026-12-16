@@ -5,7 +5,7 @@ const fs=require("node:fs")
 const path=require("node:path")
 const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 const root=process.env.MAPPER_FOREST_DIR,url=process.env.MAPPER_FOREST_URL
-assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
 assert.equal(path.dirname(root),path.resolve(__dirname,"../build/forest-tests"))
 const file=name=>path.join(root,name)
 async function run(){
@@ -191,7 +191,7 @@ async function run(){
     assert.equal(await loc("#forest-jumbo").inputValue(),"100")
     results.procedural=Object.keys(stored).length
     console.log("PASS procedural biome, marker protection, seam, sampling, paste, brush and project reload")
-    await page.goto(url);await ready()
+    await page.reload();await ready()
     await act("projects")
     await loc("button[data-load]").filter({hasText:"Kentucky 32-46"}).first().click()
     await loc("#dialog").waitFor({state:"hidden"})

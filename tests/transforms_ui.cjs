@@ -5,7 +5,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_PATH||"playwright")
 
 async function main(){
   const url=process.argv[2]
-  assert.match(url,/^http:\/\/127\.0\.0\.1:\d+$/)
+  assert.match(url,/^http:\/\/127\.0\.0\.1:\d+\/#[-\w]{43}$/)
   const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||"chrome",headless:true})
   try {
     const page=await browser.newPage({viewport:{width:1480,height:920}})
