@@ -28,6 +28,7 @@ PROFESSIONS = tuple(("unemployed chef constructionworker doctor fireofficer nurs
                      "fisherman fitnessInstructor lumberjack mechanics metalworker rancher smither tailor veteran").split())
 NAMED_ZONES = ("ZombiesType","LootZone","ZoneStory","Region","BuildingName")
 OPTIONS={
+    "basement":("N","W"),
     "parking":("N","E","S","W","auto"),
     "zone":("TownZone","TrailerPark","Nav","Vegitation","Forest","DeepForest","Farm","FarmLand","ForagingNav",*NAMED_ZONES),
     "biome":tuple(map(str,BIOMES)),
@@ -36,12 +37,14 @@ OPTIONS={
     "spawn":PROFESSIONS,
     "street":None,
 }
-EXTRA = {"parking":{"vehicle"}, "street":{"axis","width"}, "zone":{"name","z"}, "spawn":{"z"}}
+EXTRA = {"parking":{"vehicle"}, "street":{"axis","width"}, "zone":{"name","z"}, "spawn":{"z"},
+         "basement":{"stairX","stairY","access"}}
 
 
 def zone_options(data):
+    from basements import options as basement_options
     from reference_zones import schema
-    result = dict(options=OPTIONS,biomes=BIOMES,schema=schema())
+    result = dict(options=OPTIONS,biomes=BIOMES,schema=schema(),basements=basement_options())
     if data.get("vehicles"):
         from vehicle_zones import catalog
         deps = data.get("dependencies",[])
@@ -79,7 +82,10 @@ def check_features(doc):
                (OPTIONS[k] is None or v in OPTIONS[k]),"Invalid "+k+" value")
         z=entry.get("z",0)
         ensure(type(z) is int and z in (range(-32,32) if "vanilla" in doc else range(-2,8)),"Invalid zone floor.")
-        if k=="parking":
+        if k=="basement":
+            from basements import check_site
+            check_site(entry)
+        elif k=="parking":
             from vehicle_zones import validate
             validate(entry)
         elif k=="street":

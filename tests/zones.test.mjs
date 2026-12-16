@@ -2,7 +2,7 @@
 import {test} from "node:test"
 import assert from "node:assert/strict"
 import {newWorld,World} from "../frontend/model.js"
-import {zoneHits,zoneLabels,zoneParts,deleteZone,referenceContains,lineOffset} from "../frontend/zones.js"
+import {zoneHits,zoneLabels,zoneParts,deleteZone,referenceContains,lineOffset,basementStair} from "../frontend/zones.js"
 
 function makeWorld(vanilla=false,size=[2,1]){
   const d=newWorld("Zone test","ZM_Zones",[35,35],size,"blends_natural_01_32")
@@ -47,6 +47,41 @@ test("rooms win, then smaller features and reverse paint order, regardless of di
   assert.equal(zoneHits(w,0,15,15,{filter:"road"}).length,1)
   assert.deepEqual(zoneHits(w,0,16,15,{filter:"road"}),[])
   assert.deepEqual(zoneHits(w,0,15,16,{filter:"road"}),[])
+})
+
+test("legacy basement markers show the same west-facing flight the game generates",()=>{
+  for(const d of ["E","S"]){
+    const native=ref(1,{type:"Basement",properties:{StairDirection:d,StairX:2,StairY:4}})
+    assert.deepEqual(basementStair(native),[10,12,3,1])
+    assert.equal(native.properties.StairDirection,d)
+    assert.equal(basementStair({kind:"basement",box,value:d,stairX:2,stairY:4}),null)
+  }
+})
+
+test("a basement filter isolates authored and imported stairs without selecting a room or stall",()=>{
+  const w=makeWorld(true)
+  w.doc.removedZones=[]
+  w.doc.rooms=[room()]
+  const site={kind:"basement",box:[...box],value:"N",stairX:1,stairY:2,access:"ba_interior_north_06"}
+  w.doc.gameplay=[site,{kind:"parking",box:[...box],value:"E"}]
+  const native=ref(2,{type:"Basement",properties:{StairDirection:"W",StairX:3,StairY:0}})
+  const opts={filter:"basement",reference:[native,ref(3,{type:"ParkingStall"})]}
+  const pick=()=>zoneHits(w,0,10,10,opts)
+  const [added,original]=pick()
+  assert.deepEqual(pick().map(hit=>hit.field),["gameplay","reference"])
+  assert.match(added.label,/Procedural basement · N stairs · 1, 2 · ba_interior_north_06/)
+  assert.deepEqual(basementStair(added.row),[9,10,1,3])
+  assert.deepEqual(basementStair(original.row),[11,8,3,1])
+  assert.deepEqual(zoneHits(w,-1,10,10,opts),[])
+  const before=structuredClone(w.doc)
+  remove(w,added)
+  assert.equal(pick().length,1)
+  assert.equal(pick()[0].id,native.id)
+  remove(w,pick()[0])
+  assert.deepEqual(pick(),[])
+  assert.deepEqual(w.doc.removedZones,[native.id])
+  w.history();w.history()
+  assert.deepEqual(w.doc,before)
 })
 
 test("only the active floor and in-project part of a reference are selectable",()=>{

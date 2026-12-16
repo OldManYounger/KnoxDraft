@@ -212,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
             if path in {"/app.js","/icons.js","/style.css","/render.js","/overview.js","/model.js","/assets.js","/doors.js","/mark.svg",
                         "/transforms.js","/transforms.css","/buildings.js","/buildings.css","/rooms.js","/author.js","/author.css",
                         "/zones.js","/zones.css","/zone_tool.js","/zone_editor.js","/zone_changes.js",
-                        "/vehicle_editor.js","/vehicles.css","/zone_editor.css","/zone_list.js",
+                        "/vehicle_editor.js","/vehicles.css","/zone_editor.css","/zone_list.js","/basement_editor.js",
                         "/forest.js","/foliage.js","/forest_panel.js","/forest.css","/tree_preview.js",
                         "/loot.js","/loot_rules.js","/loot.css","/tile_sets.js","/matches.js","/matches.css",
                         "/session.js","/storage.js","/storage.css"}:

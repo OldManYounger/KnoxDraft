@@ -2,9 +2,9 @@
 // Map-only picking. The tile marquee and its erase operation never own a zone.
 import {inRect} from "./model.js"
 import {displayedReferences} from "./zone_changes.js"
-import {zoneHits,zoneParts,deleteZone,zoneLabels,referenceContains,lineOffset} from "./zones.js"
+import {zoneHits,zoneParts,deleteZone,zoneLabels,referenceContains,lineOffset,referenceFilter,basementStair} from "./zones.js"
 
-const colors={room:"#76edcb",road:"#efc28a",reference:"#c8d5ef",parking:"#98ceff",
+const colors={room:"#76edcb",road:"#efc28a",reference:"#c8d5ef",parking:"#98ceff",basement:"#f8ad7c",
   zone:"#f5cd75",heat:"#ff9680",biome:"#9edc72",street:"#f69ecb",spawn:"#ffec8f",map:"#c9afff"}
 
 export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setTool,notice,btn,option,escape}){
@@ -92,7 +92,7 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
 
   function enter(options){
     options.innerHTML='<label for="zone-filter">Select</label><select id="zone-filter" aria-label="Zone type">'+
-      option("all","All zones")+Object.entries(zoneLabels).map(([k,v])=>option(k,v)).join("")+'</select>'
+      option("all","All zones")+Object.entries(zoneLabels).map(([k,v])=>option(k,k==="basement"?"Basement":v)).join("")+'</select>'
     const el=options.querySelector("select")
     el.value=filter
     el.onchange=()=>{
@@ -121,7 +121,7 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
     const options=hits(x,y)
     if(!options.length){
       clear()
-      if(!details()&&cache&&["all","reference"].includes(filter))return notice("Loading vanilla zones…")
+      if(!details()&&cache&&(["all","reference"].includes(filter)||referenceFilter(filter)))return notice("Loading vanilla zones…")
       const [a,b,z]=s.world.doc.spawn
       if(a===x&&b===y&&z===s.floor)return notice("Primary spawn · Press P to move it")
       return notice("No matching zone on floor "+s.floor)
@@ -247,6 +247,13 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
       const stroke=muted?color+"96":color,fill=color+(muted?"0b":"21")
       if(row?.geometry)shape(c,row,stroke,fill,1.5,true)
       else view.area(c,box,stroke,fill,dash)
+      if(kind==="basement"||row?.type==="Basement"&&filter==="basement"){
+        const flight=basementStair(row)
+        if(flight){
+          const clipped=s.world.clipped(flight)
+          if(clipped[2]&&clipped[3])view.area(c,clipped,color,color+"88")
+        }
+      }
       if(!text||view.scale<7)return
       const [x,y,w,h]=box
       let [cx,cy]=view.project(x+w/2,y+h/2)
@@ -266,9 +273,10 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
     }
     function refs(){
       const removed=new Set(s.world.doc.removedZones)
+      const nativeType=active()&&referenceFilter(filter)
       for(const row of references()){
         if((row.z??0)!==s.floor||removed.has(row.id))continue
-        if(active()&&filter==="parking"&&row.type!=="ParkingStall")continue
+        if(nativeType&&row.type!==nativeType)continue
         const text=active()&&filter==="all"?null:row.name||row.type
         draw(s.world.clipped(row.box),"reference",text,[5,4],row)
       }
@@ -292,18 +300,19 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
     if(labels)biomes=labels
     const d=s.world.doc,{draw,refs,heat}=painter(c)
     const show=kind=>filter==="all"||filter===kind
-    if(show("reference")||filter==="parking")refs()
+    if(show("reference")||referenceFilter(filter))refs()
     if(!s.floor){
       if(show("heat"))heat()
       if(show("road"))for(const box of d.roads)draw(box,"road","Road")
       if(show("parking"))for(const box of d.parking)draw(box,"parking","Parking N")
     }
-    for(const {kind,box,value,vehicle,name,z=0} of d.gameplay||[]){
+    for(const row of d.gameplay||[]){
+      const {kind,box,value,vehicle,name,z=0}=row
       if(z!==s.floor||!show(kind))continue
       const label=kind==="biome"?biomes?.[value]||"Biome":kind==="parking"?
         (vehicle?.custom?"Custom":vehicle?.distribution||"Parking")+" "+value:
-        kind==="spawn"?"Extra spawn":name||value
-      draw(box,kind,label)
+        kind==="basement"?"Basement · "+value:kind==="spawn"?"Extra spawn":name||value
+      draw(box,kind,label,[],row)
     }
     if(show("room"))for(const room of d.rooms){
       if(room.z===s.floor)draw([room.x,room.y,room.w,room.h],"room",room.name)

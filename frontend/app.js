@@ -438,7 +438,7 @@ const tools={
   select:["SquareDashed","Select","V","Drag a rectangle to copy or limit a fill"],
   zones:["SquareMousePointer","Select zones","Z","Click a zone · Click again to cycle · Delete to remove · Esc to clear"],
   pan:["Hand","Pan","H","Drag anywhere to move the view"],
-  brush:["Paintbrush","Brush","B","Drag to paint · Alt to sample · Space to pan"],
+  brush:["Paintbrush","Brush","B","Drag to paint · I to sample layer · Alt + click for top tile · Space to pan"],
   forest:["TreePine","Forest brush","W","Drag to scatter · [ ] size · V to select an area · Space to pan"],
   erase:["Eraser","Eraser","E","Erase on the current layer"],
   fill:["PaintBucket","Fill","K","Fill matching connected tiles inside the selection"],
@@ -447,7 +447,7 @@ const tools={
   road:["Route","Road","T","Drag to lay asphalt and a navigation zone"],
   room:["HousePlus","Room","M","Drag the room’s inner footprint"],
   spawn:["MapPin","Player spawn","P","Click to place the player start"],
-  pick:["Pipette","Sample","I","Click a square to pick its top visible tile"],
+  pick:["Pipette","Sample layer","I","Click to sample the selected layer · Alt + click for the top visible tile"],
   inspect:["PackageOpen","Inspect loot","Q","Click a highlighted container · Page Up or Down to change floor"]
 }
 const glyphs={Floor:"Layers",FloorOverlay:"Blend",Walls:"BrickWall",Frames:"PanelsTopLeft",Doors:"DoorClosed",
@@ -656,11 +656,14 @@ canvas.onpointerdown=e=>{
   }
   try{
     if(tool==="pick"){
-      for(const l of world.layersAt(x,y,s.floor).slice().reverse()){
+      if(!e.altKey&&s.hidden.has(s.layer))return notice(layerName(s.layer)+" is hidden. Show it to sample a tile.")
+      const layers=e.altKey?world.layersAt(x,y,s.floor).slice().reverse():[s.layer]
+      for(const l of layers){
+        if(s.hidden.has(l))continue
         const id=world.tile(s.floor+"_"+l,x,y)
-        if(id&&!s.hidden.has(l)){choose(id,l,[x,y]);return}
+        if(id)return choose(id,l,[x,y])
       }
-      return notice("No visible tile on this floor.")
+      return notice(e.altKey?"No visible tile on this floor.":"No tile on "+layerName(s.layer)+" here.")
     }
     if(tool==="inspect")return loot.inspect(x,y)
     if(tool==="zones")return zones.pick(x,y)
@@ -886,14 +889,14 @@ const menus={
     ["home","Center on spawn","Home"],["fit","Fit world","F"],["goto","Go to tile…"],["left","Toggle library"],["right","Toggle layers"],["help","Controls","?"]]
 }
 actions.help=()=>modal("Controls",credit+'<div class="list">'+Object.values(tools).map(([,name,k])=>prop(name,k)).join("")+
-  prop("Pan","Space + drag or right drag")+prop("Sample tile","Alt + click")+prop("Zoom","Wheel or + / −")+prop("Brush width","[ and ]")+
+  prop("Pan","Space + drag or right drag")+prop("Sample top visible tile","Alt + click")+prop("Zoom","Wheel or + / −")+prop("Brush width","[ and ]")+
   prop("Tile search","/")+prop("Matching pieces","J")+prop("Change floor","Page Up / Page Down")+prop("Center on spawn","Home")+prop("Fit map","F")+
   prop("Rotate / reverse","R / Shift+R")+prop("Mirror","X")+
   prop("Cycle zones at a tile","Click again or [ / ]")+prop("Edit selected zone","Enter or pencil")+
   prop("Delete zone or rectangle","Delete")+
   prop("Whole room or connected heat","Shift + Delete")+
   prop("Grid / cutaway","G / C")+prop("Cancel / deselect","Esc")+prop("Save / undo / redo","Ctrl + S / Z / Y")+
-  '</div><p>Picking a tile suggests a layer. Select a different layer to override it. Copy and erase affect only the active layer. Use a selection to limit bucket fills.</p>',btn("close","Done",null,"primary"))
+  '</div><p>Choose a layer, press I and click to sample it. Alt + click picks the top visible tile and switches to its layer. Copy and erase affect only the active layer. Use a selection to limit bucket fills.</p>',btn("close","Done",null,"primary"))
 async function run(action,el){
   menu.hidden=true
   if(!view||drag)return

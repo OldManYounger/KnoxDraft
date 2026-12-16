@@ -119,6 +119,49 @@ async function run(){
     await point(124,120)
     await page.waitForSelector("#notice")
     assert.match(await page.textContent("#notice"),/No visible container/)
+
+    // This square has hardwood, a shop counter and a shelf on separate layers.
+    const layer=name=>click('[data-layer="'+name+'"] .choose')
+    const sampled=()=>page.evaluate(()=>{
+      const {layer,tile,tool}=mapper.state
+      return [layer,tile,tool]
+    })
+    const top=async()=>{
+      await page.keyboard.down("Alt")
+      try{await point(122,120)}finally{await page.keyboard.up("Alt")}
+    }
+    await layer("Floor")
+    await page.keyboard.press("i")
+    await point(122,120)
+    const wood="floors_interior_tilesandwood_01_45"
+    assert.deepEqual(await sampled(),["Floor",wood,"brush"])
+    await layer("FloorOverlay")
+    await click('[data-toolbutton="pick"]')
+    await point(122,120)
+    assert.match(await page.textContent("#notice"),/No tile on Floor detail/)
+    assert.deepEqual(await sampled(),["FloorOverlay",wood,"pick"])
+    await top()
+    assert.deepEqual(await sampled(),["Furniture2","furniture_shelving_01_23","brush"])
+    await click(eye)
+    await page.keyboard.press("i")
+    await point(122,120)
+    assert.match(await page.textContent("#notice"),/Furniture 2 is hidden/)
+    assert.deepEqual(await sampled(),["Furniture2","furniture_shelving_01_23","pick"])
+    await top()
+    assert.deepEqual(await sampled(),["Furniture","location_shop_generic_01_0","brush"])
+    await click(eye)
+    await layer("Floor")
+    await top()
+    assert.deepEqual(await sampled(),["Furniture2","furniture_shelving_01_23","brush"])
+    await layer("Furniture")
+    await click('[data-layer="Furniture"] .lock')
+    await page.keyboard.press("i")
+    await point(122,120)
+    assert.deepEqual(await sampled(),["Furniture","location_shop_generic_01_0","brush"])
+    await click('[data-layer="Furniture"] .lock')
+    assert.deepEqual(await unchanged(),[0,0])
+    console.log("PASS sampling stacked tiles, empty, hidden and locked layers, and Alt override")
+
     await page.keyboard.press("i")
     await point(120,120)
     await act("sampleLoot")

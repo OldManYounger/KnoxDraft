@@ -184,6 +184,12 @@ def validate(doc, catalog):
     if set(doc)&{"gameplay","dependencies","publication"}:
         from map_features import validate_features
         validate_features(doc,catalog,issue)
+    if native or any(row["kind"] == "basement" for row in doc.get("gameplay", ())):
+        from basements import sites
+        try:
+            sites(doc, issue)
+        except (OSError, ValueError) as ex:
+            issue("error", str(ex))
 
     def warn_sheet(tile, pos=None):
         sheet = undefined[tile]

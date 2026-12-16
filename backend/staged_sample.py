@@ -46,7 +46,7 @@ def record(profile, hashes):
 def verify(profile):
     seal = profile/"KnoxDraft.seal"
     ensure(seal.resolve() == seal and seal.is_file() and 0 < seal.stat().st_size <= 4096,
-           "Stage the sample with KnoxDraft 0.5 first.")
+           "First stage the sample with KnoxDraft 0.5 or later.")
     known = _protect(seal.read_bytes(), seal=False)
     mods = profile/"mods"
     ensure(mods.resolve() == mods and all(path.resolve() == path and

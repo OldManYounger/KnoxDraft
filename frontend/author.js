@@ -3,11 +3,13 @@
 import {installZoneEditor} from "./zone_editor.js"
 import {mediaPath} from "./session.js"
 import {zoneList} from "./zone_list.js"
+import {basementStair} from "./zones.js"
 const $=q=>document.querySelector(q)
 const $$=q=>[...document.querySelectorAll(q)]
 const clamp=(n,a,b)=>Math.min(b,Math.max(n,a))
 const descriptions={
   parking:"Select a rectangular vehicle stall and its parked direction.",
+  basement:"Mark a possible basement on floor 0. Pick the stair location and access style, then let the game choose a layout in a new world.",
   zone:"Place a gameplay zone on the selected ground rectangle.",
   heat:"Start at 1–5. Set 0 for no base heat. Very high values across many chunks can spawn thousands of zombies.",
   biome:"Paint a biome. Pixels outside this rectangle inherit the installed cell map.",
@@ -15,8 +17,8 @@ const descriptions={
   map:"Add a rectangular feature to the in-game map.",
   spawn:"Add another player spawn at the first ground tile in the selection."
 }
-const palette={zone:"#f3cd79",parking:"#91c9ff",biome:"#87dd72",street:"#eb90bb",spawn:"#ffed91",map:"#b2a5eb",road:"#efc28a"}
-const zoneNames={parking:"Vehicle stall",zone:"Gameplay zone",heat:"Zombie heat",biome:"Biome",street:"Street",map:"Map feature",spawn:"Extra spawn"}
+const palette={zone:"#f3cd79",parking:"#91c9ff",basement:"#f8ad7c",biome:"#87dd72",street:"#eb90bb",spawn:"#ffed91",map:"#b2a5eb",road:"#efc28a"}
+const zoneNames={parking:"Vehicle stall",basement:"Procedural basement",zone:"Gameplay zone",heat:"Zombie heat",biome:"Biome",street:"Street",map:"Map feature",spawn:"Extra spawn"}
 export function installAuthor(ctx){
   const {s,view,actions,modal,notice,refresh,transaction,btn,escape:esc,prop,api,fail,go,option,field,number,openDoc,replaceFrom,save}=ctx
   const {zones}=ctx
@@ -185,9 +187,14 @@ export function installAuthor(ctx){
       c.fillStyle="#10191fd9";c.fillRect(px-len/2-4,py-10,len+8,16)
       c.fillStyle=color;c.fillText(label,px,py+2)
     }
-    if(showFeatures)for(const {box,kind,value,z=0,vehicle,name} of d.gameplay||[]){
+    if(showFeatures)for(const row of d.gameplay||[]){
+      const {box,kind,value,z=0,vehicle,name}=row
       if(z!==s.floor)continue
-      zone(box,kind==="biome"?index?.biomes[value]||"Biome":kind==="parking"?
+      if(kind==="basement"){
+        const flight=basementStair(row)
+        if(flight)view.area(c,flight,palette[kind],palette[kind]+"88")
+      }
+      zone(box,kind==="basement"?"Basement · "+value:kind==="biome"?index?.biomes[value]||"Biome":kind==="parking"?
         (vehicle?.custom?"Custom":vehicle?.distribution||"Parking")+" "+value:name||value,palette[kind],[])
     }
   }
@@ -198,12 +205,12 @@ export function installAuthor(ctx){
     const world=s.world,d=world.doc
     const area=s.selection||[clamp(Math.floor(view.x),0,world.width-1),clamp(Math.floor(view.y),0,world.height-1),1,1]
     const [x,y,w,h]=area
+    const basement=s.selection||[clamp(x-5,0,world.width-10),clamp(y-5,0,world.height-10),10,10]
     const x0=x>>3,y0=y>>3,x1=(x+w-1)>>3,y1=(y+h-1)>>3
     const chunks=(x1-x0+1)*(y1-y0+1)
     const names=Object.entries(zoneNames).map(([k,v])=>option(k,v)).join("")
     const rows=d.gameplay||[]
-    modal("Zones and map layers",'<div class="author-section"><h3>'+w+' × '+h+' tiles at '+coords(x,y)+'</h3><p>'+
-      (s.selection?"Using your selection on floor 0.":"Using the center square on floor 0. Drag a selection with V to cover a larger area.")+'</p>'+
+    modal("Zones and map layers",'<div class="author-section"><h3 id="zone-size"></h3><p id="zone-area"></p>'+
       '<div class="row"><label>Feature<select id="zone-kind">'+names+'</select></label><label id="choice"></label></div>'+
       '<p id="explain"></p><div class="row"><button class="primary" id="zone-configure">Configure…</button>'+
       '<button class="button" id="zone-add">Apply to area</button></div></div>'+
@@ -214,13 +221,20 @@ export function installAuthor(ctx){
     const kind=$("#zone-kind")
     kind.onchange=()=>{
       const k=kind.value
+      const [u,v,width,height]=k==="basement"?basement:area
+      $("#zone-size").textContent=width+" × "+height+" tiles at "+coords(u,v)
+      $("#zone-area").textContent=s.selection?"Using your selection on floor 0.":k==="basement"?
+        "Starting with a 10 × 10 area on floor 0. Change its size in Basement settings or drag a selection with V.":
+        "Using the center square on floor 0. Drag a selection with V to cover a larger area."
       const select={parking:opts(["N","E","S","W"]),zone:opts(["TownZone","TrailerPark","Nav","Vegitation","Forest","DeepForest","Farm","FarmLand","ForagingNav"]),
         biome:Object.entries(index.biomes).map(([n,label])=>option(n,label+" · "+n)).join(""),
         map:opts(["building","primary","service","forest","water"]),spawn:option("unemployed","All professions")}
-      $("#choice").innerHTML=k==="street"?'Street name<input id="zone-value" maxlength="80" value="Elm Street">':
+      $("#choice").innerHTML=k==="basement"?'Stair direction<select id="zone-value">'+option("N","North")+option("W","West")+'</select>':
+        k==="street"?'Street name<input id="zone-value" maxlength="80" value="Elm Street">':
         k==="heat"?'Intensity (0–255)<input type="number" id="zone-value" min="0" max="255" value="'+(d.heat[x0+","+y0]??1)+'" required>':
         'Value<select id="zone-value">'+select[k]+'</select>'
-      $("#zone-configure").textContent=k==="parking"?"Vehicle settings…":"Configure…"
+      $("#zone-configure").textContent=k==="parking"?"Vehicle settings…":k==="basement"?"Basement settings…":"Configure…"
+      $("#zone-add").hidden=k==="basement"
       $("#zone-add").textContent=k==="parking"?"Quick add · medium":"Apply to area"
       $("#explain").textContent=(k==="heat"?"Applies to "+chunks+" "+(chunks===1?"chunk":"chunks")+" of 8 × 8 tiles. ":"")+descriptions[k]
     }
@@ -230,10 +244,12 @@ export function installAuthor(ctx){
     $("#zones-view").onchange=e=>{showFeatures=e.target.checked;view.dirty()}
     $("#zone-configure").onclick=()=>{
       const k=kind.value
-      actions.newZone({kind:k,box:k==="spawn"?[x,y,1,1]:[...area],value:$("#zone-value").value.trim()}).catch(fail)
+      const box=k==="spawn"?[x,y,1,1]:k==="basement"?[...basement]:[...area]
+      actions.newZone({kind:k,box,value:$("#zone-value").value.trim()}).catch(fail)
     }
     $("#zone-add").onclick=()=>{
       const k=kind.value,control=$("#zone-value"),value=control.value.trim()
+      if(k==="basement")return $("#zone-configure").click()
       if(!control.reportValidity())return
       if(k==="street"&&!/^[A-Za-z0-9][A-Za-z0-9 .,'()\-]{0,79}$/.test(value))return fail(Error("Use letters, digits and basic punctuation."))
       if(rows.length>=10000)return fail(Error("This project already has 10,000 features."))

@@ -437,6 +437,9 @@ local function onTick()
             guarded("heat_counts", heatSample)
             if cfg.vehicleProbe and frame==200 then guarded("vehicle_probe",inspectVehicles) end
             if cfg.forestProbe and frame==200 then guarded("forest_probe",inspectForest) end
+            if cfg.basementProbe and frame==200 then
+                guarded("basement_probe",function() basementChecks(cfg, check, log) end)
+            end
         elseif frame == 165 then
             screenshot("probe.png")
         elseif frame == 300 then

@@ -19,7 +19,17 @@ The tool builds rectangular rooms, a complete exterior, optional partitions, doo
 
 A normal placement paints the interior floor and clears ground detail and vegetation inside the structure. Existing construction can block placement. **Replace existing construction** clears covered tiles and fully enclosed room definitions on the affected levels. It refuses to cut through another room. Reveal and unlock affected layers first. A single room cannot span a cell edge.
 
-In a [fresh vanilla copy](vanilla.md#change-rooms-and-buildings), new houses and prefabs can share a cell with existing buildings. Use **Edit → Map objects** to modify rooms or attach a new room to an existing building. Keep each new structure inside one cell. Use an authored project for generated basements that require new ground openings.
+In a [fresh vanilla copy](vanilla.md#change-rooms-and-buildings), new houses and prefabs can share a cell with existing buildings. Use **Edit → Map objects** to modify rooms or attach a new room to an existing building. Keep each new structure inside one cell.
+
+## Add a basement
+
+For a fixed basement, open **Buildings → Build** and set **Basements** to 1 or 2. This works in blank projects and imported cells. Choose a basement room type and the east or west side for the first staircase. Both options face north. The second flight uses the opposite side. Review each floor under **Preview level** before placing the plan.
+
+To add a cellar under an existing house, press **V** and select an interior of at least 5 × 5 squares. Choose **Basements only** in the builder. The tool keeps the house above, cuts three floor squares and clears their floor detail for the staircase. Keep the landing one square north of the top step clear. Press **Page Down** to furnish the underground rooms. **Ctrl+Z** reverses the placement, including the new opening.
+
+For stairs you place by hand, select the three squares directly above the flight. Use **Buildings → Floor openings**, check the floor and choose **Cut opening**. This also works on the default terrain. **Fill openings** puts your chosen material into empty squares only. Filling a shaft blocks the stairs. Move any spawn off the selection and clear obstructions before cutting.
+
+For a random interior, create a [procedural basement zone](zone-properties.md#create-a-procedural-basement). Leave the ground intact for the game to open. Move or remove any overlapping project marker before placing a fixed basement. A fixed basement takes priority over a vanilla marker in the same area.
 
 ## Add an opening
 

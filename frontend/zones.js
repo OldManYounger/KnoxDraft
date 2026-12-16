@@ -5,7 +5,7 @@ import {inRect,key} from "./model.js"
 import {legacyRoom,removeRoom} from "./rooms.js"
 
 export const zoneLabels={
-  room:"Room",road:"Road",parking:"Vehicle stall",zone:"Gameplay zone",biome:"Biome",
+  room:"Room",road:"Road",parking:"Vehicle stall",basement:"Procedural basement",zone:"Gameplay zone",biome:"Biome",
   street:"Street",map:"Map feature",spawn:"Extra spawn",heat:"Zombie heat",reference:"Vanilla zone"
 }
 
@@ -13,6 +13,28 @@ const picks=new WeakMap()
 const roomBox=r=>[r.x,r.y,r.w,r.h]
 const area=hit=>hit.box[2]*hit.box[3]
 const boundaryReason="This original building spans a cell boundary. Keep its rooms intact."
+
+// A filtered view includes any matching imported markers, with the same
+// selection and drawing rules as project zones.
+export function referenceFilter(filter){
+  if(filter==="parking")return "ParkingStall"
+  if(filter==="basement")return "Basement"
+  return null
+}
+
+export function basementLabel(row){
+  return row.value+" stairs · "+row.stairX+", "+row.stairY+(row.access?" · "+row.access:"")
+}
+
+export function basementStair(row){
+  const [x,y]=row.box,p=row.properties
+  const [a,b,d]=row.kind==="basement"?[row.stairX,row.stairY,row.value]:
+    [p?.StairX,p?.StairY,p?.StairDirection]
+  // B42 uses the west-facing flight for legacy E/S markers. Keep the source values intact.
+  const legacy=row.type==="Basement"&&(d==="E"||d==="S")
+  if(!Number.isInteger(a)||!Number.isInteger(b)||(!legacy&&d!=="N"&&d!=="W"))return null
+  return [x+a,y+b,d==="N"?1:3,d==="N"?3:1]
+}
 
 // Odd-width paths run through tile centers. Even widths straddle the grid line.
 const pathWidth=row=>Math.max(1,row.lineWidth??1)
@@ -89,7 +111,7 @@ export function zoneHits(world,floor,x,y,{filter="all",reference=[],biomes,prote
   for(let i=gameplay.length-1;i>=0;i--){
     const r=gameplay[i]
     if((r.z??0)!==floor||!wants(r.kind)||!inRect(x,y,r.box))continue
-    const text=r.kind==="biome"?biomes?.[r.value]??r.value:r.kind==="parking"?
+    const text=r.kind==="basement"?basementLabel(r):r.kind==="biome"?biomes?.[r.value]??r.value:r.kind==="parking"?
       (r.vehicle?.custom?"Custom":r.vehicle?.distribution||"medium")+" · "+r.value:r.name?r.value+" · "+r.name:r.value
     add(r.kind,"gameplay",gameplay,i,r.box,text,"",{value:r.value})
   }
@@ -104,9 +126,10 @@ export function zoneHits(world,floor,x,y,{filter="all",reference=[],biomes,prote
     if(wants("heat")&&Object.hasOwn(d.heat,pos))
       add("heat","heat",d.heat,pos,[i*8,j*8,8,8],d.heat[pos])
   }
-  if(wants("reference")||filter==="parking")for(let i=reference.length-1;i>=0;i--){
+  const nativeType=referenceFilter(filter)
+  if(wants("reference")||nativeType)for(let i=reference.length-1;i>=0;i--){
     const r=reference[i]
-    if(filter==="parking"&&r.type!=="ParkingStall")continue
+    if(nativeType&&r.type!==nativeType)continue
     if((r.z??0)!==floor||!referenceContains(r,x,y)||d.removedZones?.includes(r.id))continue
     const reason=!d.vanilla?"Import a vanilla copy to remove original zones.":
       !r.removable||!r.id?r.reason||"This original zone is read-only.":""

@@ -14,7 +14,7 @@ To compare your results, review the locally generated screenshots in `build/worl
 
 Some native tiles mark a tree's position and leave the species to the game. KnoxDraft reads the local biome map and the installed WorldGen tree weights to preview those markers. The same world square keeps its appearance across reloads and different import sizes. Changing a biome can change the species shown there. Squares without usable tree weights use a mixed preview. Named trees keep their own species. A particular save can differ with world generation and the season.
 
-Press **I** and click a tree to see its native tile ID. **Native tree marker** identifies an estimated species. Sampling or saving keeps the marker. To specify a species yourself, paint a named tree from the tile library or use the [forest brush](forests.md).
+Select **Vegetation**, press **I** and click a tree to see its native tile ID. **Native tree marker** identifies an estimated species. Sampling or saving keeps the marker. To specify a species yourself, paint a named tree from the tile library or use the [forest brush](forests.md).
 
 Existing projects use the new preview when reopened. To check a mixed stand, import cell **39, 37** and use **Go to** with **X 10216**, **Y 9592**, **Floor 0**. Switch between **Isometric** and **Top-down** to see the canopy and the individual squares.
 
@@ -77,7 +77,7 @@ The heat component targets Build 42.22.2 Solo. Multiplayer and dedicated servers
 ## Authoring tools
 
 - Choose a sprite and press **R**, **Shift+R** or **X** for a [directional variant](transforms.md). Try `furniture_seating_indoor_03_40`. **U** draws a rectangle.
-- Start a blank project to try [Buildings](buildings.md), including divided rooms, stairs, basements, flat roofs, wall openings, prefab reuse and room checks.
+- Use [Buildings](buildings.md#add-a-basement) to build or retrofit fixed basements and cut or refill stair openings. Use [Zones](zone-properties.md#create-a-procedural-basement) to let the game pick an interior.
 - Use **V** to drag an area. Open **Zones**, select a feature and choose **Apply to area**. Place vehicle stalls, gameplay zones, biomes, streets, rectangular map features or an extra player spawn. Heat affects every 8 × 8 chunk touched by the selection. The controls also toggle the feature and heat overlays. **Map → Reference zones** shows original zone shapes on the active floor.
 - **Map → Loot preview** lists candidate distributions by room and container. Press **Q** to [inspect a placed container](editor.md#inspect-container-loot) and see which rules match its surroundings.
 - **Atlas → Workshop footprints** shows potential overlaps for installed mods when you select a `108600` Workshop folder during [setup](../README.md#first-launch). Leave that folder blank to turn checks off. Check the active mod list and load order separately. **Map → Mod details & dependencies** sets credits, description and required mod IDs.
@@ -85,13 +85,13 @@ The heat component targets Build 42.22.2 Solo. Multiplayer and dedicated servers
 
 ## Limits
 
-- Original buildings extending across a cell boundary must keep their room definitions. Keep each new building within one cell. The exporter checks for overlaps, including room footprints from adjacent cells. Generated basements still require an authored project.
-- B42 can skip a procedurally generated basement when a mod owns the cell, even on an unedited import. In cell 31,46 the original 22 rooms and six buildings were present. The vanilla test world also generated three rooms in one additional building. Check procedural basements separately from the room definitions in the native files.
+- Original buildings extending across a cell boundary must keep their room definitions. Keep each new building within one cell. The exporter checks for overlaps, including room footprints from adjacent cells.
+- B42 generates procedural basements from the map that owns the cell. The local and Workshop exports register eligible vanilla markers under the new map, including their stair locations, access styles and your edits. Deleted markers stay excluded. Test in a new save. The game can pick a different layout even with the same seed. In Solo on 42.23.0, cell 31,46 retained its basement and entrance, with two underground rooms where the original game had generated three. Fixed underground tiles remain editable independently.
 - The game's illustrated map is a separate layer. Check it manually after major layout changes. Removing a room leaves any pre-existing map outline intact.
 - Some game-only vegetation and marker IDs use substitute artwork or placeholders. Their original IDs survive export. The editor shows a warning. Review collision and visual details in a new save.
 - Original zones are retained by default. Deleting a zone does not erase separate map artwork or terrain. The source comparison shows up to 100 changed positions and counts other changes separately.
 - Select one to four cells on each axis. The project limit is 64 MiB. Dense locations may need a smaller selection. If there is no safe ground in the selection, choose a suitable spawn before playtesting.
-- Tests used B42.22.2 on one Windows PC. The offline validator checks staged files locally. Steam submission, multiplayer, third-party mod combinations and another physical PC remain untested.
+- We tested the original import and export workflow on Build 42.22.2 and basements on Build 42.23.0, both on one Windows PC. The offline validator checks staged files locally. Steam submission, multiplayer, third-party mod combinations and another physical PC remain untested.
 
 ## Repeat the checks
 

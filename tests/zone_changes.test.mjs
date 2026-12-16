@@ -3,6 +3,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 import {World,newWorld} from "../frontend/model.js"
 import {zoneHits,zoneParts,deleteZone} from "../frontend/zones.js"
+import {fitsBasement,suggestStair,basementReview} from "../frontend/basement_editor.js"
 import {recordBounds,resizeRecord,displayedReferences,parkingChange,checkedBox,changeHeat,zonePatch} from "../frontend/zone_changes.js"
 
 function fixture(){
@@ -14,6 +15,15 @@ const parking={type:"ParkingStall",id:"zone-car",z:0,name:"",box:[149,26,5,3],re
   record:{x:8341,y:11802,z:0,width:5,height:3,name:"",type:"ParkingStall"}}
 const car={kind:"parking",value:"W",box:[149,29,5,3],vehicle:{distribution:"police",faceDirection:true}}
 const box=[8341,11805,5,3]
+const basementAssets={
+  layouts:[
+    {stairDir:"N",stairx:0,stairy:0,width:5,height:5},
+    {stairDir:"N",stairx:1,stairy:1,width:6,height:6},
+    {stairDir:"W",stairx:0,stairy:3,width:5,height:5}
+  ],
+  access:{test:{stairDir:"N",stairx:0,stairy:1,width:2,height:5}}
+}
+const site={kind:"basement",box:[10,20,7,7],value:"N",stairX:1,stairY:1,access:"test"}
 function apply(w,fields){
   w.begin("Change")
   for(const [k,v] of Object.entries(fields))w.assign(k,v)
@@ -22,6 +32,59 @@ function apply(w,fields){
 function find(w,rows,x,y){
   return zoneHits(w,0,x,y,{filter:"parking",reference:displayedReferences(rows,w.doc)})[0]
 }
+
+test("stair recommendations fit the selected direction and prefer matches with a landing",()=>{
+  const {layouts}=basementAssets
+  assert.deepEqual(suggestStair(layouts,5,5,"N"),[0,0])
+  assert.deepEqual(suggestStair(layouts,5,5,"W"),[0,3])
+  assert.deepEqual(suggestStair(layouts,7,7,"N"),[1,1])
+  assert.deepEqual(suggestStair([layouts[0]],6,6,"N"),[1,1])
+  assert.deepEqual(suggestStair([layouts[0],{...layouts[0],height:6}],6,6,"N"),[1,1])
+  assert.deepEqual(suggestStair(layouts,Infinity,8,"W"),[0,0])
+  assert.equal(fitsBasement(layouts[2],5,5,"N",0,3),false)
+  assert.equal(fitsBasement(layouts[2],5,5,"W",0,3),true)
+  assert.equal(fitsBasement(layouts[2],5,5,"W",1,3),false)
+  assert.equal(fitsBasement(layouts[2],5,5,"W",0,2),false)
+})
+
+test("basement preview validates anchors, layout fit, access and conflicts",()=>{
+  const w=fixture()
+  const check=(updates,other=[])=>basementReview({...site,...updates},basementAssets,w,other)
+  const review=check({},[{box:[17,20,1,1]}])
+  assert.equal(review.count,2)
+  assert.deepEqual(review.patch,[11,20,2,5])
+  assert.deepEqual(review.flight,[11,21,1,3])
+  assert.deepEqual(review.landing,[11,20])
+  const saved=w.doc.spawn
+  w.doc.spawn=[11,22,0]
+  assert.throws(()=>check({}),/spawn/)
+  w.doc.spawn=saved
+  assert.throws(()=>check({stairX:-1}),/three stair/)
+  assert.throws(()=>check({stairY:1.5}),/three stair/)
+  assert.throws(()=>check({stairY:5}),/three stair/)
+  assert.throws(()=>check({stairX:3}),/layout/)
+  assert.throws(()=>check({box:[1,0,7,7],stairY:0}),/landing/)
+  assert.throws(()=>check({value:"W",stairY:3}),/access style/)
+  assert.throws(()=>check({access:"constructor"}),/access style/)
+  assert.throws(()=>check({},[{box:[16,20,1,1]}]),/marker overlaps/)
+  w.doc.rooms=[{x:10,y:19,w:3,h:2,z:0}]
+  assert.equal(check({}).count,2)
+  w.doc.rooms[0].z=-1
+  assert.throws(()=>check({}),/floor −1/)
+})
+
+test("move and resize a procedural site, switch the stairs and undo the change",()=>{
+  const w=fixture(),pick=(x,y)=>zoneHits(w,0,x,y,{filter:"basement"})[0]
+  apply(w,zonePatch(w,null,{entry:site}))
+  const moved={kind:"basement",box:[12,40,5,5],value:"W",stairX:0,stairY:3}
+  assert.deepEqual(basementReview(moved,basementAssets,w,[]).flight,[12,43,3,1])
+  apply(w,zonePatch(w,pick(10,20),{entry:moved}))
+  assert.equal(pick(10,20),undefined)
+  assert.equal(pick(12,40).row,moved)
+  w.history()
+  assert.equal(pick(10,20).row,site)
+  assert.equal(pick(12,40),undefined)
+})
 
 test("Move a native stall, see the new bounds, delete and undo twice without losing identity",()=>{
   const w=fixture(),rows=[parking],hit=find(w,rows,150,27)

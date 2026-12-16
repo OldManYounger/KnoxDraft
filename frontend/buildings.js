@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // A plan contains project-independent tile offsets, room rectangles and
 // explicit ground-level openings. East and south walls use one extra strip.
-import {LAYERS,clamp,key,points} from "./model.js"
-import {splitTile} from "./assets.js"
+import {LAYERS,clamp,inRect,key,points} from "./model.js"
+import {splitTile,suggestLayer} from "./assets.js"
 import {doorTile} from "./doors.js"
 import {appendRooms,legacyRoom,portableRoom,roomField,wireRoomField} from "./rooms.js"
 import {forestBiomes,proceduralMarker} from "./foliage.js"
@@ -47,20 +47,21 @@ function opening(plan,z,x,y,north,base,kind){
 
 export function designBuilding({name="House",width:w=8,height:h=7,stories=1,basements=0,
   walls=16,floor="oak",roof="slate",entry="south",windows=true,room="livingroom",
-  split=false,upper="bedroom"}={}){
+  split=false,upper="bedroom",basementOnly=false,basementRoom="storage",westStairs=false}={}){
   need(integer(w,3,48)&&integer(h,3,48),"Choose an interior between 3 and 48 tiles on each side.")
   need(integer(stories,1,7)&&integer(basements,0,2),"Choose 1–7 storeys and 0–2 basement levels.")
+  need(!basementOnly||basements>0,"Choose one or two basement levels.")
   need(stories+basements===1||w>=5&&h>=5,"Stairs and their landings need an interior at least 5 × 5.")
   need(!split||w>=6,"Two rooms require at least 6 tiles across.")
   need([0,16,32,48].includes(walls)&&Object.hasOwn(floors,floor)&&Object.hasOwn(roofs,roof),"Unknown building finish.")
   need(["north","south","east","west"].includes(entry),"Choose a door side.")
-  need(validName(room)&&validName(upper),"Enter a valid room type.")
+  need(validName(room)&&validName(upper)&&validName(basementRoom),"Enter a valid room type.")
   const p=emptyPlan(name,w+1,h+1)
   const divider=split?Math.floor(w/2):w
   const wall=(z,x,y,n)=>put(p,z,"Walls",x,y,"walls_exterior_house_01_"+(walls+n))
   const first=basements?-basements:0
-  for(let z=first;z<stories;z++){
-    const main=z<0?"storage":z===0?room:upper
+  for(let z=first;z<(basementOnly?0:stories);z++){
+    const main=z<0?basementRoom:z===0?room:upper
     p.rooms.push({x:0,y:0,z,w:divider,h,name:main})
     if(split)p.rooms.push({x:divider,y:0,z,w:w-divider,h,name:z<0?"laundry":z===0?"kitchen":"bathroom"})
     for(const [x,y] of points([0,0,w,h]))put(p,z,"Floor",x,y,z<0?floors.slab:floors[floor])
@@ -88,15 +89,16 @@ export function designBuilding({name="House",width:w=8,height:h=7,stories=1,base
   }
   // Alternate parallel flights so each run has a solid start, an open shaft
   // and a landing one square north of the top step on the next floor.
-  for(let z=first;z<stories-1;z++){
-    const x=Math.abs(z)%2?w-2:1
+  for(let z=first;z<(basementOnly?0:stories-1);z++){
+    const east=Math.abs(z)%2===1
+    const x=east!==westStairs?w-2:1
     for(let y=1;y<=3;y++){
       put(p,z,"Furniture",x,y,"fixtures_stairs_01_"+(43-y))
-      delete p.layers[(z+1)+"_Floor"][key(x,y)]
+      if(p.layers[(z+1)+"_Floor"])delete p.layers[(z+1)+"_Floor"][key(x,y)]
       if(z===-1)p.voids[key(x,y)]=1
     }
   }
-  if(roofs[roof])for(const [x,y] of points([0,0,w,h])){
+  if(!basementOnly&&roofs[roof])for(const [x,y] of points([0,0,w,h])){
     put(p,stories,"Floor",x,y,"ceilings_01_0")
     put(p,stories,"Roof",x,y,roofs[roof])
   }
@@ -165,7 +167,106 @@ export function capturePlan(world,selection,name){
 }
 
 function checkLayer(blocked,k){
-  if(blocked?.has(layer(k))||blocked?.has(k))throw Error("Reveal and unlock "+layer(k)+" before placing this building.")
+  if(blocked?.has(layer(k))||blocked?.has(k))throw Error("Reveal and unlock "+layer(k)+" before editing it.")
+}
+
+function protectSpawns(world,z,contains,movePrimary=false){
+  const {spawn,gameplay}=world.doc
+  const primary=!movePrimary&&spawn[2]===z&&contains(spawn[0],spawn[1])
+  const extra=gameplay?.some(r=>r.kind==="spawn"&&(r.z??0)===z&&contains(r.box[0],r.box[1]))
+  need(!primary&&!extra,"Move the spawn point out of this opening first.")
+}
+
+// Older imports place the first ground sprite in Floor even when a
+// stairwell contains only a railing or wall. Keep it when adding a floor.
+function structuralTile(world,id,catalog){
+  if(!world.doc.vanilla||!id)return null
+  const [sheet,n]=splitTile(id)
+  if(!catalog?.[sheet]?.props||"solidfloor" in (catalog[sheet].props[n]??{}))return null
+  const kind=suggestLayer(id,catalog)
+  return kind==="Floor"||kind==="FloorOverlay"?null:kind
+}
+
+function preserveBase(world,x,y,blocked,catalog){
+  const id=world.doc.layers["0_Floor"]?.[key(x,y)]
+  const kind=structuralTile(world,id,catalog)
+  if(!kind)return
+  checkLayer(blocked,"0_"+kind)
+  const existing=world.tile("0_"+kind,x,y)
+  if(existing){
+    // Original shafts can have a wall and a railing in the same slot.
+    // Keep the railing above the wall on a free imported stack layer.
+    const extra=world.layers.find(k=>k.startsWith("Stack")&&!world.tile("0_"+k,x,y))
+    need(extra,"Move the "+kind+" sprite out of the Floor layer at "+world.absolute(x,y).join(", ")+" first.")
+    checkLayer(blocked,"0_"+extra)
+    world.set("0_"+extra,x,y,existing)
+  }
+  world.set("0_"+kind,x,y,id)
+}
+
+// In a native stack the uppermost blocking tile can occupy a numbered
+// layer. Never silently discard it when cutting a shaft through a building.
+function checkClearance(world,x,y,z,catalog,landing=false){
+  const stack=world.stackAt(x,y)
+  for(const k in stack){
+    if(level(k)!==z||layer(k)==="Floor"||layer(k)==="FloorOverlay")continue
+    const [sheet,n]=splitTile(stack[k]),p=catalog?.[sheet]?.props?.[n]??{}
+    const obstacle=["solid","solidtrans","tree","solidfloor"].some(f=>f in p)||
+      sheet.startsWith("fixtures_stairs")||Object.keys(p).some(f=>/^stairs[BMT][NW]$/.test(f))||
+      world.treeBiome(k,x,y)!=null
+    if(obstacle)throw Error("Clear "+layer(k)+" at "+world.absolute(x,y).join(", ")+" before "+(landing?"using this landing.":"cutting the opening."))
+  }
+}
+
+function cutSquare(world,x,y,z,blocked,catalog){
+  if(!z)preserveBase(world,x,y,blocked,catalog)
+  checkClearance(world,x,y,z,catalog)
+  for(const [k,id] of Object.entries(world.stackAt(x,y)??{})){
+    if(level(k)!==z)continue
+    const detail=layer(k)==="FloorOverlay"&&!structuralTile(world,id,catalog)
+    const extra=world.doc.vanilla&&layer(k).startsWith("Stack")&&catalog&&suggestLayer(id,catalog)==="FloorOverlay"
+    if(detail||extra){
+      checkLayer(blocked,k)
+      world.set(k,x,y,null)
+    }
+  }
+  world.cutFloor(x,y,z)
+}
+
+export function editFloorOpening(world,box,z,action,{material="oak",blocked,catalog}={}){
+  need(world.tx,"Start a floor edit first.")
+  need(integer(z,world.minZ,world.maxZ),"Choose a level inside the project range.")
+  need(Array.isArray(box)&&box.length===4&&box.every(Number.isInteger),"Select a rectangle of whole tiles.")
+  const [x,y,w,h]=box
+  need(integer(w,1,128)&&integer(h,1,128)&&world.inside(x,y)&&world.inside(x+w-1,y+h-1),
+    "Choose an area inside the project up to 128 × 128 tiles.")
+  need(action==="cut"||action==="fill","Choose cut or fill.")
+  const cut=action==="cut",floor=z+"_Floor"
+  checkLayer(blocked,floor)
+  if(cut)protectSpawns(world,z,(a,b)=>inRect(a,b,box))
+  else need(Object.hasOwn(floors,material)||material==="ground"&&!z,"Choose a floor material for this level.")
+  let count=0
+  for(const [a,b] of points(box)){
+    const present=world.tile(floor,a,b)
+    if(cut){
+      if(!present&&!world.tile(z+"_FloorOverlay",a,b))continue
+      cutSquare(world,a,b,z,blocked,catalog)
+    }else{
+      if(present){
+        if(z||!structuralTile(world,present,catalog))continue
+        const stack=world.stackAt(a,b)
+        if(Object.keys(stack).some(k=>{
+          const [sheet,n]=splitTile(stack[k])
+          return level(k)===z&&"solidfloor" in (catalog[sheet]?.props?.[n]??{})
+        }))continue
+        preserveBase(world,a,b,blocked,catalog)
+      }
+      world.set(floor,a,b,material==="ground"?world.doc.ground:floors[material])
+    }
+    count++
+  }
+  need(count,cut?"There is no floor to cut here.":"There are no openings to fill here.")
+  return count
 }
 
 export function renovateWall(world,x,y,z,kind,blocked){
@@ -188,12 +289,11 @@ export function renovateWall(world,x,y,z,kind,blocked){
   }
 }
 
-export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false}={}){
+export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false,catalog}={}){
   const p=checkPlan(plan),d=world.doc
   need(world.tx,"Building placement requires a world transaction.")
   need(Number.isInteger(x)&&Number.isInteger(y)&&world.inside(x,y)&&world.inside(x+p.width-1,y+p.height-1),
     "The building and its outside wall strips must fit inside the map.")
-  need(!d.vanilla||!Object.keys(p.voids).length,"Ground openings for basements require a project without a vanilla source.")
   const footprint={x,y,w:p.width,h:p.height}
   const rooms=p.rooms.map(r=>({...r,x:x+r.x,y:y+r.y}))
   for(const r of rooms){
@@ -201,6 +301,13 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false}={})
   }
   const levels=new Set([...Object.keys(p.layers).map(level),...rooms.map(r=>r.z)])
   need(d.vanilla||[...levels].every(z=>integer(z,-2,7)),"This prefab extends beyond floors −2 to 7.")
+  const holes=Object.keys(p.voids)
+  if(holes.length)protectSpawns(world,0,(a,b)=>p.voids[key(a-x,b-y)],spawn)
+  if(holes.length||[...levels].some(z=>z<0)){
+    const conflicts=([x,y,w,h])=>overlap(footprint,{x,y,w,h})
+    const project=d.gameplay?.some(r=>r.kind==="basement"&&conflicts(r.box))
+    need(!project,"Move or remove the overlapping project basement zone first, or choose a different site.")
+  }
   const keep=d.rooms.filter((r,i)=>{
     if(!levels.has(r.z)||!overlap(r,footprint))return true
     if(replace){
@@ -220,9 +327,11 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false}={})
       const target=p.layers[k]?.[pos]
       const ground=k==="0_Floor"
       const interior=rooms.some(r=>r.z===level(k)&&obj.x>=r.x&&obj.x<r.x+r.w&&obj.y>=r.y&&obj.y<r.y+r.h)
-      const vegetation=layer(k)==="Vegetation"||layer(k)==="FloorOverlay"
+      const vegetation=layer(k)==="Vegetation"||layer(k)==="FloorOverlay"&&!structuralTile(world,id,catalog)
       if(!replace&&target===id)continue
       const wall=p.layers[level(k)+"_Walls"]?.[pos]
+      if(!replace&&ground&&(target||interior||p.voids[pos])&&structuralTile(world,id,catalog))
+        throw Error("The native Floor layer contains an existing structure. Move the building or choose replacement.")
       if(!replace&&((ground&&!p.voids[pos])||(!interior&&!target&&!wall)))continue
       if(!replace&&!ground&&!vegetation)throw Error("Existing construction in this footprint. Choose another site or enable replacement.")
       if(!target&&ground&&!p.voids[pos]&&!interior)continue
@@ -231,7 +340,7 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false}={})
     }
   }
   for(const k of Object.keys(p.layers))checkLayer(blocked,k)
-  if(Object.keys(p.voids).length||replace&&levels.has(0)&&d.voids)checkLayer(blocked,"0_Floor")
+  if(holes.length||replace&&levels.has(0)&&d.voids)checkLayer(blocked,"0_Floor")
   // Only explicit replacement may clear existing construction. Regular
   // placement removes grass and overlays inside rooms, preserving paths.
   for(const [k,a,b] of clear)world.set(k,a,b,null)
@@ -241,17 +350,29 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false}={})
       world.set(k,x+a,y+b,tile,k==="0_Vegetation"?p.proceduralTrees?.[pos]:undefined)
     }
   }
-  if(Object.keys(p.voids).length||replace&&levels.has(0)&&d.voids){
-    const holes={...d.voids}
-    if(replace&&levels.has(0)&&!d.vanilla){
-      for(const [a,b] of points([x,y,p.width,p.height]))delete holes[key(a,b)]
+  if(replace&&levels.has(0)&&!d.vanilla&&d.voids){
+    const previous={...d.voids}
+    for(const [a,b] of points([x,y,p.width,p.height]))delete previous[key(a,b)]
+    world.assign("voids",previous)
+  }
+  for(const pos of holes){
+    const [a,b]=position(pos)
+    if(!levels.has(0)&&p.layers["-1_Furniture"]?.[pos]==="fixtures_stairs_01_42"){
+      // A basement-only design relies on the upper building's existing
+      // landing. Never build a new ground floor over the original house.
+      const u=x+a,v=y+b-1
+      need(world.inside(u,v)&&world.tile("0_Floor",u,v)&&!p.voids[key(a,b-1)],"The stair landing needs a solid floor one tile north of the top step.")
+      const id=world.tile("0_Floor",u,v),[sheet,n]=splitTile(id)
+      need(!structuralTile(world,id,catalog)&&!("water" in (catalog?.[sheet]?.props?.[n]??{})),"Choose a solid, dry landing north of the stairs.")
+      for(const [k,tile] of Object.entries(world.stackAt(u,v+1)??{})){
+        if(level(k)!==0)continue
+        const [name,index]=splitTile(tile),flags=catalog?.[name]?.props?.[index]??{}
+        need(!["WallN","WallNW","WindowN","DoorWallN","HoppableN","WallNTrans","WallNWTrans"].some(f=>f in flags),
+          "A wall crosses the top of the stairs. Move the stairs or clear the north edge first.")
+      }
+      checkClearance(world,u,v,0,catalog,true)
     }
-    for(const pos of Object.keys(p.voids)){
-      const [a,b]=position(pos)
-      world.set("0_Floor",x+a,y+b,null)
-      holes[key(x+a,y+b)]=1
-    }
-    world.assign("voids",holes)
+    cutSquare(world,x+a,y+b,0,blocked,catalog)
   }
   if(rooms.length||keep.length!==d.rooms.length)world.assign("rooms",placed)
   if(spawn){
@@ -410,7 +531,7 @@ const templates=[
 export function installBuildings({s,view,catalog,actions,modal,notice,refresh,transaction,setTool,btn,escape}){
   const $=sel=>document.querySelector(sel)
   const page=(tab,body,footer="")=>{
-    const nav='<nav class="building-tabs">'+[["buildings","Build"],["openings","Openings"],["prefabs","Prefabs"],["checkRooms","Check rooms"]]
+    const nav='<nav class="building-tabs">'+[["buildings","Build"],["openings","Wall openings"],["floorOpenings","Floor openings"],["prefabs","Prefabs"],["checkRooms","Check rooms"]]
       .map(([k,label])=>btn(k,label,null,k===tab?"on":"")).join("")+"</nav>"
     modal("Buildings",'<div class="building-panel">'+nav+body+"</div>",footer)
   }
@@ -422,7 +543,7 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
   const get=id=>$("#b-"+id)
   const read=id=>get(id).value
   const tip='<small>Plan view · orange doors · blue windows</small>'
-  const placement='<div class="b-site"></div><div class="b-flags">'+check("replace","Replace existing construction")+check("spawn","Move spawn inside")+'</div>'+
+  const placement='<p id="b-cellar-note" hidden></p><div class="b-site"></div><div class="b-flags">'+check("replace","Replace existing construction")+check("spawn","Move spawn inside")+'</div>'+
     '<small id="b-replace-note" hidden>Clears all tiles and enclosed rooms in the footprint on affected levels. Undo restores them.</small>'
   const display='<section class="b-display"><canvas id="b-preview" width="440" height="302" aria-label="Floor plan"></canvas>'+tip+
     '<div class="row b-preview-level"><label>Preview level<select id="b-level"></select></label><div id="b-stats"></div></div></section>'
@@ -451,6 +572,12 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
         const levels=[...new Set(Object.keys(plan.layers).map(level))].sort((a,b)=>a-b)
         get("level").innerHTML=levels.map(v=>'<option value="'+v+'">Floor '+v+'</option>').join("")
         if(levels.includes(z))get("level").value=z
+        else if(levels.includes(-1))get("level").value=-1
+        const notes=[]
+        if(get("basement-only")?.checked)notes.push("Keeps the building above. Cuts three floor tiles and their floor detail on the "+read("stair-side")+" side. Keep the north landing clear.")
+        if(levels.includes(-1)&&world.doc.vanilla)notes.push("Fixed rooms take priority over overlapping vanilla basement zones.")
+        get("cellar-note").hidden=!notes.length
+        get("cellar-note").textContent=notes.join(" ")
         get("stats").textContent=plan.width+" × "+plan.height+" tiles · "+plan.rooms.length+" rooms"
         draw()
         get("place").disabled=false
@@ -464,7 +591,7 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
       if(!get("x").checkValidity()||!get("y").checkValidity())return error(Error("Choose a whole tile inside the map."))
       let placed=false
       transaction("Place "+plan.name,()=>{
-        placePlan(world,plan,x,y,{blocked:new Set([...s.locked,...s.hidden]),replace:get("replace").checked,spawn:get("spawn").checked})
+        placePlan(world,plan,x,y,{blocked:new Set([...s.locked,...s.hidden]),replace:get("replace").checked,spawn:get("spawn").checked,catalog})
         placed=true
       })
       if(!placed)return
@@ -482,22 +609,81 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
 
   actions.buildings=()=>{
     const width=s.selection?.[2]??8,height=s.selection?.[3]??7
-    let room="livingroom",upper="bedroom"
-    const fields='<section id="b-setup"><div class="row">'+number("width","Interior width",width,3,48)+number("height","Depth",height,3,48)+'</div>'+
+    let room="livingroom",upper="bedroom",basementRoom="storage"
+    const fields='<section id="b-setup"><div class="b-flags b-cellar-mode">'+check("basement-only","Basements only")+'</div>'+
+      '<div class="row">'+number("width","Interior width",width,3,48)+number("height","Depth",height,3,48)+'</div>'+
       '<div class="row">'+number("stories","Storeys",1,1,7)+number("basements","Basements",0,0,2)+'</div>'+
       '<div class="row">'+select("walls","Exterior",[[16,"Amber brick"],[0,"Gray brick"],[32,"White siding"],[48,"Brown siding"]],16)+select("floor","Flooring",[["oak","Oak"],["carpet","Carpet"],["slab","Concrete"]],"oak")+'</div>'+
       '<div class="row">'+select("roof","Roof",[["slate","Flat green"],["brick","Flat brown"],["none","Open"]],"slate")+
       select("entry","Entrance",[["south","South"],["north","North"],["west","West"],["east","East"]],"south")+'</div>'+
       '<div class="row">'+roomField("b-room","Ground room")+roomField("b-upper","Upper room")+'</div>'+
+      '<div class="row" id="b-cellar-options" hidden>'+roomField("b-cellar","Basement room")+
+      select("stair-side","Stair position",[["east","East side"],["west","West side"]],"east")+'</div>'+
       '<div class="b-flags">'+check("split","Divide rooms")+check("windows","Windows",true)+'</div></section>'
     page("buildings",'<p>'+(s.selection?"Using the selection as the room interior.":"Centered in view. Select an interior on the map to use its dimensions.")+
       ' Allow one extra tile on the east and south sides.</p><div class="b-grid">'+fields+display+'</div>'+placement,controls)
-    const update=wire(()=>designBuilding({width:+read("width"),height:+read("height"),stories:+read("stories"),basements:+read("basements"),
+    const only=()=>get("basement-only").checked
+    const update=wire(()=>designBuilding({name:only()?"Basement":"House",width:+read("width"),height:+read("height"),stories:only()?1:+read("stories"),basements:+read("basements"),
       walls:+read("walls"),floor:read("floor"),roof:read("roof"),entry:read("entry"),windows:get("windows").checked,
-      room,upper,split:get("split").checked}))
+      basementOnly:only(),westStairs:+read("basements")>0&&read("stair-side")==="west",basementRoom,room,upper,split:get("split").checked}))
     wireRoomField("b-room",s.roomTypes,room,name=>{room=name;update()})
     wireRoomField("b-upper",s.roomTypes,upper,name=>{upper=name;update()})
-    get("setup").oninput=update
+    wireRoomField("b-cellar",s.roomTypes,basementRoom,name=>{basementRoom=name;update()})
+    get("setup").oninput=e=>{
+      if(e.target===get("basement-only")&&only()){
+        if(!+read("basements"))get("basements").value=1
+        get("spawn").checked=false
+        get("replace").checked=false
+        get("replace-note").hidden=true
+      }
+      get("basements").min=only()?1:0
+      for(const id of ["stories","floor","windows","spawn"])get(id).closest("label").hidden=only()
+      for(const id of ["roof","room"])get(id).closest(".row").hidden=only()
+      get("cellar-options").hidden=!+read("basements")&&!only()
+      get("place").textContent=only()?"Add basement":"Place building"
+      update()
+    }
+  }
+
+  actions.floorOpenings=()=>{
+    const world=s.world,[ox,oy]=abs(0,0)
+    const [x,y,w,h]=s.selection??[clamp(Math.floor(view.x),0,world.width-1),clamp(Math.floor(view.y),0,world.height-1),1,1]
+    page("floorOpenings",'<p>Select the tiles above a stair flight with V, or enter a rectangle here. Keep the landing beyond the top step intact.</p>'+
+      '<div class="row">'+number("opening-x","World X · west",x+ox,ox,ox+world.width-1)+number("opening-y","World Y · north",y+oy,oy,oy+world.height-1)+
+      number("opening-z","Floor",s.floor,world.minZ,world.maxZ)+'</div>'+
+      '<div class="row">'+number("opening-w","Width",w,1,128)+number("opening-h","Depth",h,1,128)+'</div>'+
+      '<div class="row">'+select("opening-action","Action",[["cut","Cut opening"],["fill","Fill openings"]],"cut")+
+      select("opening-material","Fill with",[["oak","Oak"],["carpet","Carpet"],["slab","Concrete"],["ground","Default terrain"]],"oak")+'</div>'+
+      '<p id="b-opening-note"></p><small>Stairs, walls and room definitions stay in place. Use Ctrl+Z to undo.</small>',
+      btn("close","Cancel",null,"button")+button("opening-apply","Cut opening",true))
+    const update=()=>{
+      const cut=read("opening-action")==="cut",ground=+read("opening-z")===0
+      const material=get("opening-material")
+      material.disabled=cut
+      material.querySelector('[value="ground"]').disabled=!ground
+      if(!ground&&material.value==="ground")material.value="oak"
+      get("opening-apply").textContent=cut?"Cut opening":"Fill openings"
+      get("opening-note").textContent=cut?"Removes the floor and its floor detail."+(ground?" The opening stays empty even on default terrain.":""):
+        "Fills empty floor squares only. Filling a stairwell blocks passage."
+    }
+    get("opening-action").onchange=get("opening-z").oninput=update
+    update()
+    get("opening-apply").onclick=()=>{
+      if(s.world!==world)return error(Error("Project changed. Reopen Buildings."))
+      if(!["x","y","z","w","h"].every(id=>get("opening-"+id).reportValidity()))return
+      const box=[+read("opening-x")-ox,+read("opening-y")-oy,+read("opening-w"),+read("opening-h")]
+      const z=+read("opening-z"),action=read("opening-action")
+      let count
+      transaction(action==="cut"?"Cut floor opening":"Fill floor openings",()=>{
+        count=editFloorOpening(world,box,z,action,{material:read("opening-material"),blocked:new Set([...s.hidden,...s.locked]),catalog})
+      })
+      if(!count)return
+      $("#dialog").close()
+      s.floor=z;s.selection=box
+      view.center(box[0]+box[2]/2,box[1]+box[3]/2)
+      setTool("select");refresh()
+      notice((action==="cut"?"Cut ":"Filled ")+count+" floor "+(count===1?"square":"s")+" · Ctrl+Z to undo")
+    }
   }
 
   actions.openings=()=>{

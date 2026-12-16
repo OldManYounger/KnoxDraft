@@ -18,7 +18,9 @@ For the Windows app, use the [desktop launcher](desktop.md). Both launchers shar
 | Home, F, Go to | Center the spawn, fit the map or enter absolute game coordinates. X and Y increase along the grid axes. |
 | Page Up / Page Down | Change the active floor. New projects allow −2 through 7 and vanilla copies allow −32 through 31. Use the stacked layers button to isolate the level. |
 | G, C, map pin toggle | Show grid, fade front walls along room edges or toggle spawn and parking markers. |
-| /, I or Alt + click | Search tile IDs, labels and properties, or sample the top visible tile on the current floor. |
+| / | Search tile IDs, labels and properties. |
+| I, then click | Sample only the selected layer on the current floor. An empty square or hidden layer leaves your tile selection unchanged. |
+| Alt + click | Sample the top visible tile on the current floor and switch to its layer. |
 | J | Toggle [Matching pieces](#find-matching-pieces) for the selected or sampled tile. |
 | B, E, [ and ] | Paint or erase on the selected layer and change square brush size. Erasing the ground restores default terrain. |
 | W, [ and ] | Open the [forest brush](forests.md) and change its size. On floor 0, drag to scatter foliage or press V, select a rectangle, then W and **Fill selection**. |
@@ -35,13 +37,15 @@ For the Windows app, use the [desktop launcher](desktop.md). Both launchers shar
 | Q | Highlight containers on the current floor and [inspect their loot rules](#inspect-container-loot). |
 | ? | Display controls in the editor. |
 
-Pick a tile before overriding its suggested layer. The eye and lock controls prevent painting hidden or locked layers. Resize either panel by dragging its inner edge. On a narrow window use the toolbar's panel buttons. The top-down view simplifies doors and walls. Isometric art, cutaways and the low-zoom overview are editing aids. Check movement and actual appearance in game.
+Choosing a library tile suggests a layer. Select a different layer to override it. To copy the floor beneath a table, select **Floor**, press **I** and click the table's square. You can sample a locked layer while it's visible. The eye and lock controls prevent painting hidden or locked layers.
+
+Resize either panel by dragging its inner edge. On a narrow window use the toolbar's panel buttons. The top-down view simplifies doors and walls. Isometric art, cutaways and the low-zoom overview are editing aids. Check movement and actual appearance in game.
 
 Press **Z** and click a room to edit or remove it directly. **Edit → Map objects** also provides a searchable list of rooms, roads and parking zones. In [vanilla copies](vanilla.md#change-rooms-and-buildings), use the **Building** selector on an added room to join it to an existing structure. Changing boundaries leaves painted tiles in place. Erasing asphalt retains the road zone. Roads can span cells. Keep new rooms and buildings inside one cell.
 
 ## Find matching pieces
 
-1. Select a tile in the library or **Alt + click** an existing tile on the map. If another tile is in front, hide that layer before sampling.
+1. Select a library tile or **Alt + click** the top visible tile on the map. To reach a piece underneath, select its layer, press **I** and click the square.
 2. Click **Matching pieces** above the selected tile or press **J**. Try searching for `brown brick exterior wall` and selecting its north wall. The set includes corners, doorways, window openings, low walls, arches and gables from several sheets.
 3. Use the first dropdown to switch sets when a piece belongs to several. Use **All pieces** to filter by role. Selecting a doorway or window opening offers fittings for its edge and shape where available. Choose the opening first, paint it, then put the fixture on its suggested layer at the same square. Hover a tile to check its ID and layer.
 4. The lock keeps a set open while you browse other tiles. The expand button gives it more space. On short screens, typing in search brings the regular library back. Click the active tile thumbnail to unlock and browse that tile’s own set.
@@ -52,7 +56,7 @@ KnoxDraft uses the installed mapping definitions and verified stock links. A fit
 
 ## Inspect container loot
 
-1. Press **Q** or choose **Map → Inspect container loot**. Zoom in until mint outlines appear, then click the base square of a container on the current floor. You can also sample a container with **I** or **Alt + click** and choose **Inspect loot** in the tile panel.
+1. Press **Q** or choose **Map → Inspect container loot**. Zoom in until mint outlines appear, then click the base square of a container on the current floor. You can also select the container's layer, press **I**, click the container and choose **Inspect loot** in the tile panel.
 2. Check the sprite, room, floor, world coordinates and overlapping zones. Use **Container on this square** to switch layers or inspect a freezer separately. Hiding a layer removes its containers from the picker. The rules still consider hidden furnishings.
 3. Open a loot pool or search by part of an item ID or pool name. Each card shows its source, any matching condition and the available roll settings. **Excluded rules** explains which conditions failed or which defaults a match overrode. For example, in a kitchen, some bookshelf sprites select `KitchenBook` instead of ordinary kitchen supplies.
 4. Close the inspector and keep clicking to compare squares. **Room overview** opens the existing room-wide preview. Press **B** to return to painting.

@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 import {mountVehicleEditor} from "./vehicle_editor.js"
+import {mountBasementEditor} from "./basement_editor.js"
 import {zoneLabels} from "./zones.js"
 import {recordBounds,resizeRecord,parkingEntry,parkingChange,checkedBox,changeHeat,zonePatch} from "./zone_changes.js"
 
 const $=id=>document.getElementById(id)
 const title=s=>s.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/^./,c=>c.toUpperCase())
 const hints={
+  basement:"The game may generate a basement in a fresh world. Keep the stairs and the landing clear. Leave the ground floor intact.",
   road:"Edits the navigation rectangle and map classification. Painted pavement stays put.",
   biome:"The last overlapping biome wins. Tiles outside the rectangle retain their existing biome.",
   map:"This footprint appears on the in-game map. It does not change the physical building or terrain.",
@@ -50,6 +52,15 @@ export function installZoneEditor(ctx,onChange){
       cache.set(key,data)
     }
     const data=cache.get(key),def=ref&&data.schema[ref.type]
+    let originals=[]
+    if(kind==="basement"&&doc.vanilla){
+      modal("Zone properties",'<p id="loading-basements">Checking original basement zones…</p>')
+      const token=$("loading-basements")
+      const {rows}=await ctx.zones.listData()
+      if(!dialog.open||!token.isConnected||s.world!==world||world.revision!==revision)return
+      const removed=new Set(doc.removedZones)
+      originals=rows.filter(r=>r.type==="Basement"&&!removed.has(r.id))
+    }
     const point=kind==="spawn"||kind==="primary"||ref?.type==="WaterFlow"
     const isHeat=kind==="heat",connected=isHeat&&parts?.length>1
     const [ox,oy]=world.absolute(0,0)
@@ -70,7 +81,8 @@ export function installZoneEditor(ctx,onChange){
       (ref?.points?"Vertex bounds":"Position and size")+'</h3>'+bounds+
       (note?'<p class="zone-help">'+esc(note)+'</p>':"")+'</section><div id="zone-fields"></div></div>',
       (source?.edited?'<button id="zone-revert" class="button">Restore original</button>':"")+
-      '<div class="grow"></div>'+btn("close","Cancel",null,"button")+
+      (kind==="basement"?'<div id="basement-result" role="status"></div>':'<div class="grow"></div>')+
+      btn("close","Cancel",null,"button")+
       '<button id="zone-apply" class="primary">'+(draft?"Add zone":"Apply changes")+'</button>')
     const host=$("zone-fields")
     let collect
@@ -83,6 +95,9 @@ export function installZoneEditor(ctx,onChange){
         const stall={kind,box,...read()}
         return parking?parkingChange(source,stall,absolute):{entry:stall}
       }
+    }else if(kind==="basement"){
+      const read=mountBasementEditor(host,entry,data,world,originals,{dropdown,number,readInt,option})
+      collect=box=>({entry:read(box)})
     }else if(kind==="primary"){
       host.textContent="Your project needs one primary starting point. Choose a tile with a walkable floor."
       collect=([x,y],absolute,z)=>({spawn:[x,y,z]})

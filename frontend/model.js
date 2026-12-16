@@ -122,6 +122,17 @@ export class World {
     this.index(layer,x,y,id)
     this.tileChanged(x,y)
   }
+  // A normal eraser restores implicit terrain. Only an intentional cut
+  // suppresses that terrain, including on imported native ground squares.
+  cutFloor(x,y,z){
+    if(!this.tx||![x,y,z].every(Number.isInteger)||!this.inside(x,y)||z<this.minZ||z>this.maxZ)
+      throw Error("Choose a floor square inside the map.")
+    this.set(z+"_Floor",x,y,null)
+    if(z!==0||this.doc.voids?.[key(x,y)])return
+    if(!this.tx.fields.has("voids"))this.assign("voids",{...this.doc.voids})
+    this.doc.voids[key(x,y)]=1
+    this.tileChanged(x,y)
+  }
   set(layer,x,y,id,biome) {
     if(!this.inside(x,y))return
     if(biome!=null&&layer!=="0_Vegetation")throw Error("Procedural trees belong on Vegetation on floor 0.")

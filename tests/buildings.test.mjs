@@ -3,7 +3,7 @@ import {test} from "node:test"
 import assert from "node:assert/strict"
 
 import {World,newWorld} from "../frontend/model.js"
-import {capturePlan,checkPlan,checkRooms,designBuilding,placePlan,renovateWall} from "../frontend/buildings.js"
+import {capturePlan,checkPlan,checkRooms,designBuilding,editFloorOpening,placePlan,renovateWall} from "../frontend/buildings.js"
 
 const ground="blends_natural_01_32", oak="floors_interior_tilesandwood_01_45"
 const makeWorld=()=>new World(newWorld("Test","ZM_Test",[43,32],[2,1],ground))
@@ -227,12 +227,182 @@ test("prefab import rejects malformed layers, positions, openings, tile IDs and 
   assert.throws(()=>checkPlan({...p,rooms:[{...p.rooms[0],extra:1}]}),/room/)
 })
 
-test("small, excessive and incompatible basement requests explain the constraint",()=>{
+test("small, excessive and incomplete basement requests explain the constraint",()=>{
   assert.throws(()=>designBuilding({width:4,stories:2}),/landing/)
   assert.throws(()=>designBuilding({width:5,split:true}),/6 tiles/)
   assert.throws(()=>designBuilding({basements:3}),/basement/)
+  assert.throws(()=>designBuilding({basementOnly:true}),/basement/)
+  assert.throws(()=>designBuilding({basements:1,basementRoom:"../room"}),/room/)
+})
+
+test("a floor opening cuts through implicit terrain and explicit tiles, and can be filled without repainting its neighbors",()=>{
+  const w=makeWorld(),area=[33,50,1,3]
+  const local=(action,material)=>edit(w,()=>editFloorOpening(w,area,0,action,{material}))
+  edit(w,()=>{
+    w.set("0_Floor",33,51,oak)
+    w.set("0_FloorOverlay",33,51,"blends_grassoverlays_01_0")
+    w.set("0_Walls",33,51,"walls_exterior_house_01_16")
+    w.set("-1_Furniture",33,51,"fixtures_stairs_01_41")
+    w.set("0_Floor",34,51,oak)
+  })
+  const before=structuredClone(w.doc)
+  local("cut")
+  const saved=JSON.stringify(w.doc)
+  assert.deepEqual(w.doc.voids,{"33,50":1,"33,51":1,"33,52":1})
+  assert.equal(w.tile("0_FloorOverlay",33,51),null)
+  assert.equal(w.tile("0_Walls",33,51),"walls_exterior_house_01_16")
+  assert.equal(w.tile("-1_Furniture",33,51),"fixtures_stairs_01_41")
+  assert.equal(w.tile("0_Floor",34,51),oak)
+  assert.equal(new World(JSON.parse(saved)).tile("0_Floor",33,50),null)
+  assert.throws(()=>local("cut"),/no floor/)
+  w.history()
+  assert.deepEqual(JSON.parse(JSON.stringify(w.doc)),before)
+  w.history(true)
+  assert.deepEqual(JSON.parse(JSON.stringify(w.doc)),JSON.parse(saved))
+  edit(w,()=>w.set("0_Floor",33,51,oak))
+  local("fill","ground")
+  assert.equal(w.tile("0_Floor",33,50),ground)
+  assert.equal(w.doc.layers["0_Floor"]["33,50"],undefined)
+  assert.equal(w.tile("0_Floor",33,51),oak)
+  assert.throws(()=>local("fill","slab"),/no openings/)
+  w.history()
+  assert.equal(w.tile("0_Floor",33,52),null)
+  w.history(true)
+  assert.equal(w.tile("0_Floor",33,52),ground)
+})
+
+test("manual floor cuts and fills above and below ground use sparse floor layers only",()=>{
+  for(const z of [-2,-1,1,7]){
+    const w=makeWorld()
+    const change=(action,material)=>edit(w,()=>editFloorOpening(w,[30,30,3,1],z,action,{material}))
+    assert.throws(()=>change("fill","ground"),/material/)
+    change("fill","oak")
+    assert.equal(w.tile(z+"_Floor",32,30),oak)
+    change("cut")
+    assert.equal(w.tile(z+"_Floor",32,30),null)
+    assert.equal(w.doc.voids,undefined)
+    assert.equal(w.tile("0_Floor",32,30),ground)
+    w.history()
+    assert.equal(w.tile(z+"_Floor",30,30),oak)
+  }
+})
+
+test("native stairwell walls, wall decor and source order survive cuts and fills while floor grime is removed",()=>{
+  const w=makeWorld(),wall="walls_exterior_house_01_16",detail="overlay_grime_wall_01_4"
+  const metadata={roomVersion:1,order:{"0:33,51":0},patterns:[["Floor","FloorOverlay","Stack01"]]}
+  w.doc.vanilla=structuredClone(metadata)
+  w.raw("0_Floor",33,51,wall)
+  w.raw("0_FloorOverlay",33,51,detail)
+  w.raw("0_Stack01",33,51,"overlay_grime_floor_01_0")
+  const catalog={...art,overlay_grime_wall_01:flags([4,"attachedW"])}
+  const apply=(action,blocked)=>edit(w,()=>editFloorOpening(w,[33,51,1,1],0,action,{catalog,blocked}))
+  assert.throws(()=>apply("cut",new Set(["Stack01"])),/unlock/)
+  assert.equal(w.tile("0_Floor",33,51),wall)
+  assert.equal(w.tile("0_Walls",33,51),null)
+  apply("cut")
+  assert.equal(w.tile("0_Floor",33,51),null)
+  assert.equal(w.tile("0_Walls",33,51),wall)
+  assert.equal(w.tile("0_FloorOverlay",33,51),detail)
+  assert.equal(w.tile("0_Stack01",33,51),null)
+  w.history()
+  apply("fill")
+  assert.equal(w.tile("0_Floor",33,51),oak)
+  assert.equal(w.tile("0_Walls",33,51),wall)
+  assert.equal(w.tile("0_FloorOverlay",33,51),detail)
+  assert.deepEqual(w.doc.vanilla,metadata)
+})
+
+test("filling an imported wall and railing opening keeps both sprites in order",()=>{
+  const native=makeWorld().doc,wall="walls_exterior_house_01_16",rail="fixtures_railings_01_44"
+  native.vanilla={roomVersion:1,order:{},patterns:[]}
+  native.layers={"0_Floor":{"33,51":wall},"0_Walls":{"33,51":rail},"0_Stack01":{"20,19":oak}}
+  const w=new World(native)
+  edit(w,()=>editFloorOpening(w,[33,51,1,1],0,"fill",{catalog:art}))
+  const stack=w.layersAt(33,51,0).map(k=>w.tile("0_"+k,33,51)).filter(Boolean)
+  assert.deepEqual(stack,[oak,wall,rail])
+  w.history()
+  assert.equal(w.tile("0_Floor",33,51),wall)
+  assert.equal(w.tile("0_Walls",33,51),rail)
+  assert.equal(w.tile("0_Stack01",33,51),null)
+})
+
+test("manual openings reject invalid areas, protected spawns, locked layers and blocked native stacks atomically",()=>{
   const w=makeWorld()
-  w.doc.vanilla={}
-  assert.throws(()=>construct(w,designBuilding({basements:1})),/vanilla/)
-  assert.equal(w.revision,0)
+  w.doc.gameplay=[{kind:"spawn",box:[33,50,1,1],z:0}]
+  const cut=(box,z=0,blocked=[])=>edit(w,()=>editFloorOpening(w,box,z,"cut",{blocked:new Set(blocked),catalog:art}))
+  assert.throws(()=>cut([255,127,2,2]),/spawn/)
+  assert.throws(()=>cut([32,49,2,2]),/spawn/)
+  assert.throws(()=>cut([511,49,2,2]),/inside/)
+  assert.throws(()=>cut([32,49,1.5,2]),/whole tiles/)
+  assert.throws(()=>cut([32,49,2,2],-3),/level/)
+  const area=[40,48,1,3]
+  edit(w,()=>w.set("0_FloorOverlay",40,50,"blends_grassoverlays_01_0"))
+  assert.throws(()=>cut(area,0,["Floor"]),/unlock/)
+  assert.throws(()=>cut(area,0,["0_FloorOverlay"]),/unlock/)
+  edit(w,()=>w.set("0_Stack01",40,50,oak))
+  assert.throws(()=>cut(area),/Stack01/)
+  assert.equal(w.tile("0_Floor",40,48),ground)
+  assert.equal(w.tile("0_FloorOverlay",40,50),"blends_grassoverlays_01_0")
+  assert.equal(w.tile("0_Stack01",40,50),oak)
+  assert.equal(w.doc.voids,undefined)
+  assert.equal(w.revision,2)
+})
+
+test("basement-only placement preserves the upstairs structure and keeps alternating flights open",()=>{
+  const w=makeWorld()
+  construct(w,designBuilding({stories:2,split:true}))
+  const upper=structuredClone(w.doc)
+  const cellar=designBuilding({basements:2,basementOnly:true,basementRoom:"office"})
+  assert.ok(Object.keys(cellar.layers).every(k=>k.startsWith("-")))
+  assert.equal(cellar.rooms[0].name,"office")
+  construct(w,cellar,32,48,{replace:true,catalog:art})
+  assert.equal(w.doc.rooms.length,6)
+  assert.deepEqual(w.doc.rooms.slice(0,4),upper.rooms)
+  assert.deepEqual(w.doc.layers["0_Walls"],upper.layers["0_Walls"])
+  assert.deepEqual(w.doc.layers["1_Floor"],upper.layers["1_Floor"])
+  assert.deepEqual(w.doc.layers["2_Roof"],upper.layers["2_Roof"])
+  assert.deepEqual(w.doc.voids,{"38,49":1,"38,50":1,"38,51":1})
+  assert.deepEqual(checkRooms(w,art),[])
+  w.history()
+  assert.deepEqual(w.doc.layers["0_Floor"],upper.layers["0_Floor"])
+  assert.deepEqual(w.doc.rooms,upper.rooms)
+  w.history(true)
+  assert.deepEqual(checkRooms(w,art),[])
+})
+
+test("basement-only designs need a landing and unobstructed shaft, even during replacement",()=>{
+  const w=makeWorld()
+  construct(w,designBuilding({stories:2}))
+  const cellar=designBuilding({basements:1,basementOnly:true,westStairs:true})
+  assert.throws(()=>construct(w,cellar,32,48,{replace:true,catalog:art}),/Furniture/)
+  assert.equal(w.tile("0_Floor",33,49),oak)
+  assert.equal(w.tile("-1_Furniture",33,49),null)
+  edit(w,()=>w.cutFloor(33,48,0))
+  assert.throws(()=>construct(w,cellar,32,48,{replace:true}),/landing/)
+  assert.equal(w.revision,2)
+})
+
+test("a basement cannot open through an existing wall across the top step",()=>{
+  const w=makeWorld()
+  edit(w,()=>w.set("0_Walls",38,49,"walls_exterior_house_01_17"))
+  const cellar=designBuilding({basements:1,basementOnly:true})
+  assert.throws(()=>construct(w,cellar,32,48,{catalog:art}),/wall crosses/)
+  assert.equal(w.tile("-1_Furniture",38,49),null)
+  assert.equal(w.tile("0_Floor",38,49),ground)
+  assert.equal(w.tile("0_Walls",38,49),"walls_exterior_house_01_17")
+})
+
+test("fixed builds cannot overlap project markers or open a shaft at spawn",()=>{
+  const w=makeWorld(),plan=designBuilding({basements:1})
+  const box=[34,48,6,5]
+  w.doc.gameplay=[{kind:"basement",box}]
+  assert.throws(()=>construct(w,plan),/basement zone/)
+  w.doc.gameplay=[]
+  w.doc.vanilla={roomVersion:1}
+  w.doc.spawn=[38,50,0]
+  assert.throws(()=>construct(w,plan),/spawn/)
+  construct(w,plan,32,48,{spawn:true})
+  assert.equal(w.tile("0_Floor",38,50),null)
+  assert.ok(w.tile("0_Floor",...w.doc.spawn))
+  assert.equal(w.revision,1)
 })

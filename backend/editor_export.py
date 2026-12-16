@@ -336,6 +336,8 @@ def _package(doc, folder, summary, foliage, proof):
     else:
         _write(data/"objects.lua",objects_text)
         _map_files(doc, data)
+    from basements import install as install_basements
+    install_basements(doc, data, secondary if split else None, summary)
     for x, y in _cells(doc):
         key = f"{ox+x}_{oy+y}"
         if "vanilla" in doc:

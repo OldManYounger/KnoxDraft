@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: MPL-2.0 */
-dialog:has(.building-panel){width:min(644px,95vw);max-width:95vw}
+dialog:has(.building-panel){width:min(704px,95vw);max-width:95vw;max-height:92vh}
+dialog[open]:has(.building-panel){display:flex;flex-direction:column}
+dialog:has(.building-panel) h2,dialog:has(.building-panel) .buttons{flex:none}
+dialog:has(.building-panel) .body{min-height:0;overflow-y:auto;scrollbar-gutter:stable}
 dialog:has(#objects-panel),dialog:has(#room-fields){width:min(550px,94vw)}
 #room-fields>label,#room-fields>.room-field{margin-bottom:10px}
 .room-field{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
@@ -25,21 +28,24 @@ dialog:has(#objects-panel),dialog:has(#room-fields){width:min(550px,94vw)}
 #more-objects{margin-top:10px}
 dialog:has(.building-panel) .body{padding-top:10px}
 .building-tabs,.b-tools,.b-flags,.b-site{display:flex;align-items:center;gap:8px}
-.building-tabs{padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:13px}
-.building-tabs button{font-weight:600;padding:7px 12px}
+.building-tabs{padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:13px;flex-wrap:wrap;gap:4px}
+.building-tabs button{font-weight:600;padding:7px 10px}
 .b-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
 .b-display{display:grid;gap:7px;border:1px solid var(--line);padding:10px;border-radius:8px;background:#131a20}
 .b-display canvas{width:100%;height:auto;display:block;background:#11171b;border-radius:5px}
 .b-display small,.building-panel small{color:var(--sub);font-size:12px}
 .b-display .b-preview-level{margin:4px 0 0}
 #b-stats{font-size:12px;color:var(--mint);font-variant-numeric:tabular-nums;max-width:45%;padding-top:15px}
-.b-flags{margin-top:8px}
+.b-flags{margin-top:8px;flex-wrap:wrap}
+.building-panel #b-cellar-note,.building-panel #b-opening-note{color:var(--mint);margin:10px 0 0}
+.building-panel .b-cellar-mode{margin:0 0 10px}
+.building-panel #b-opening-material:disabled{opacity:.5}
 .b-flags .b-check{display:flex;flex-direction:row;align-items:center;gap:4px;color:var(--ink);cursor:pointer}
 .b-site{padding-top:12px;border-top:1px solid var(--line);margin-top:12px}
 .b-tools{margin:8px 0 13px;gap:5px}
 .b-tools button{font-size:12px;min-height:28px;padding:4px 8px}
 #b-replace-note{display:block;margin-top:8px;color:#eec580}
-dialog:has(.building-panel) #problem:not(:empty){margin-top:10px}
+dialog:has(.building-panel) #problem:not(:empty){position:sticky;bottom:0;margin-top:10px;background:#341e24;padding:8px 10px;border-radius:6px}
 @media (max-width:585px){
   .b-grid{grid-template-columns:1fr;gap:12px}
   .b-display canvas{max-height:158px;object-fit:contain}

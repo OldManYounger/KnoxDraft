@@ -6,6 +6,15 @@ You can also open **Zones → Placed zones**, choose **Project features**, **Roo
 
 **World X** and **World Y** give the first tile of a rectangle. Width and height count tiles. Use **Floor** where available. Click **Apply changes** to commit the whole edit. **Ctrl+Z** undoes it. Moving or resizing a definition leaves painted floors, pavement, furniture and walls in place.
 
+## Create a procedural basement
+
+1. On the ground floor, press **V** and select a rectangle under the building. Try 10 × 10 squares. With no selection, KnoxDraft proposes a 10 × 10 area near the center of the view.
+2. Open **Zones → Procedural basement → Basement settings**. Choose north or west stairs. Click the top step in the diagram or choose **Suggest stairs** to find a position with compatible layouts. X counts east and Y counts south from zero at the northwest corner.
+3. Keep furniture and other obstacles off all three steps and the landing. Put player spawns away from the steps. Leave the ground floor in place so the game can open it when a basement appears. **Plain stairs** uses no extra entrance design. An **Access style** can replace walls and tiles near the steps. The blue outline shows its footprint.
+4. Click **Add zone**. Press **Z** and filter by **Basement** to select, edit or delete a marker. Imported markers retain their original properties and can be restored after an edit.
+
+The count shows installed layouts that fit the chosen stair position and rectangle. The game decides the result when it creates a world. Export the complete local or Workshop mod and test in a fresh save. A raw cell archive alone has no procedural registration. For a specific layout or two underground levels, use a [fixed basement](buildings.md#add-a-basement).
+
 ## Create vehicle parking
 
 1. Press **V** and drag across clear pavement on floor 0. For a row of perpendicular spaces try 15 × 5 tiles with a north or south direction.

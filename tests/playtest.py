@@ -70,7 +70,12 @@ def stage_heat(cache, mod, area, seed, replay_key, heat_auto, neighbor=None, zon
             cfg.update(id=name, map=info["map"], heatMap="DEFAULT" if heat_auto else heat_map_order(maps))
         enabled.insert(0, name)
         shutil.copytree(item, mods / name)
-    if zone_probe == "forest":
+    if zone_probe == "basements":
+        cfg["basementProbe"] = True
+        # The center of the observation area is the new stair shaft.
+        if cfg.get("id") == "KD_Retrofit":
+            cfg["x"] -= 1
+    elif zone_probe == "forest":
         cfg["forestProbe"] = "edited" if mod else "original"
     elif zone_probe in ("vehicles","mix"):
         cfg["vehicleProbe"] = ("mix" if zone_probe=="mix" else "edited") if mod else "original"
@@ -87,6 +92,8 @@ def stage_heat(cache, mod, area, seed, replay_key, heat_auto, neighbor=None, zon
     (mods / "reset-mods-42_00.txt").write_text("Fresh Build 42 profile\n")
     literal = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in cfg.items())
     source = (PROBES / "playtest.lua").read_text(encoding="utf-8")
+    if cfg.get("basementProbe"):
+        source = (PROBES / "basement_probe.lua").read_text(encoding="utf-8") + "\n" + source
     (lua / "ZMPlaytest.lua").write_text("local cfg = {" + literal + "}\n" + source, encoding="utf-8")
     (cache / "probe.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 

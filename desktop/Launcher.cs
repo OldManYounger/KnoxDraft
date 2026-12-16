@@ -11,7 +11,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("KnoxDraft")]
 [assembly: AssemblyProduct("KnoxDraft")]
-[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
 
 internal sealed class Locations {
     public int version = 1;

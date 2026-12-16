@@ -10,7 +10,7 @@ The Indie Stone does not develop, sponsor or endorse this independent community 
 
 ## First launch
 
-You'll need 64-bit Windows, .NET Framework 4.8 and a licensed copy of Project Zomboid (tested on 42.22.2). Allow at least 650 MiB for installation, plus space for projects and exports.
+You'll need 64-bit Windows, .NET Framework 4.8 and a licensed copy of Project Zomboid. We tested the original editor on 42.22.2 and basement support on 42.23.0. Allow at least 650 MiB for installation, plus space for projects and exports.
 
 Extract KnoxDraft to a writable local folder outside the game and Workshop directories. Then double-click one of the two launchers.
 
@@ -41,6 +41,8 @@ Setup verifies each package against its [SHA-256 checksum](docs/checksums.md). K
 
 ### Updating an existing installation
 
+The [latest changelog entry](CHANGELOG.md) lists the changes and upgrade steps for the current version.
+
 Close KnoxDraft before updating. After a Git update, run either `.cmd` launcher once to refresh the local executable before using a pinned shortcut. If you downloaded a ZIP, extract it into a fresh folder and select your existing dependencies and working folders during setup.
 
 When upgrading from 0.4 or earlier, use your original working folder and browser profile. The first time you open each mode, KnoxDraft copies its favorites, recent tiles, tags and prefabs into the [shared personal library](docs/desktop.md#upgrading-a-personal-library) and leaves the originals in place. If you used both desktop and browser mode, open each one once.
@@ -53,9 +55,14 @@ KnoxDraft reopens your last saved project and restores your view. If you haven't
 
 Pick a tile from the library on the left and paint on the map. Scroll to zoom, drag with the right mouse button to pan, and use **Page Up** or **Page Down** to change floors.
 
+- Select a layer, press **I** and click to sample just that layer. **Alt + click** picks the top visible tile and switches to its layer.
 - Press **J** to find matching pieces or **U** to paint a rectangle.
 - When a matching sprite exists, **R** rotates clockwise, **Shift+R** rotates counterclockwise and **X** mirrors the tile.
 - Press **Ctrl+S** to save. Click the project name to reopen a save or recovery snapshot, or choose **File → Download .zmap** for a portable backup.
+
+### Add a basement
+
+Use **Buildings → Build** to design [one or two basement levels](docs/buildings.md#add-a-basement). Choose **Basements only** to add them under an existing house. To let the game choose an interior, draw a [procedural basement zone](docs/zone-properties.md#create-a-procedural-basement). Press **Z** on floor 0 and filter by **Basement** to see potential entrances on imported cells.
 
 ### Search room types
 

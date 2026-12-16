@@ -8,7 +8,7 @@ Press **W** or choose **Map → Forest brush** on floor **0**. Start with **Mixe
 
 1. Press **W** on floor 0, choose **Procedural**, and pick a **Biome**. Try **Mixed birch** for a varied stand or **Pine (PH)** for a pine forest. There are nine choices. **Deep forest (random)** leaves the biome mix to the game.
 2. Use open stock grass such as `blends_natural_01_32`. Start with **Density** at 65%, **Tree gap** at 1 and **Jumbo** at 25%. Drag to paint, or select a rectangle with **V**, return to **W** and click **Fill selection**. Use **Replace** if the intended squares already contain foliage.
-3. Press **I** and click a marker to see its biome and native ID. **Erase → Your markers only** removes the markers you painted, leaving other vegetation alone. Use **Ctrl+Z** to restore exactly what a Replace pass covered. Switching back to Fixed tiles restores the foliage mix.
+3. Select **Vegetation**, press **I** and click a marker to see its biome and native ID. **Erase → Your markers only** removes the markers you painted, leaving other vegetation alone. Use **Ctrl+Z** to restore exactly what a Replace pass covered. Switching back to Fixed tiles restores the foliage mix.
 4. Save and export as usual. Check the result in a **fresh save**. Existing saves may already contain generated vegetation.
 
 **Density** and **Tree gap** control marker placement. **Jumbo** controls the proportion of large markers. The brush seed repeats the marker pattern. Zomboid chooses the final species, size and number of trees and can put trunks nearby. Some marked squares can become shrubs, grass or rocks. Use Fixed tiles for a particular tree at a particular location.

@@ -168,7 +168,8 @@ async function run(){
       assert.ok(await loc("#forest-apply").evaluate(el=>el.getBoundingClientRect().bottom<innerHeight))
     }
     await page.setViewportSize({width:1600,height:960})
-    await press("Escape");await press("i");await page.mouse.click(...await point(253,103))
+    await press("Escape");await click('[data-layer="Vegetation"] .choose')
+    await press("i");await page.mouse.click(...await point(253,103))
     assert.match(await loc("#activeTile").innerText(),/Procedural tree marker/)
     await page.mouse.click(...await point(251,103))
     assert.equal((await markers())["251,103"],230)

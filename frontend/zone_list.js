@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-import {zoneHits,zoneParts,zoneLabels} from "./zones.js"
+import {zoneHits,zoneParts,zoneLabels,basementLabel} from "./zones.js"
 import {legacyRoom} from "./rooms.js"
 
 // Create rows for just one category. A 4 × 4 map can contain 16,384 heat
@@ -74,7 +74,7 @@ export function zoneList(ctx,biomes){
     if(choice==="project"){
       for(const [index,row] of (d.gameplay||[]).entries()){
         const {kind,box,z=0,value,vehicle}=row
-        const desc=kind==="biome"?biomes[value]:kind==="parking"?
+        const desc=kind==="basement"?basementLabel(row):kind==="biome"?biomes[value]:kind==="parking"?
           (vehicle?.custom?"Custom":vehicle?.distribution||"medium")+" "+value:row.name||value
         add(zoneLabels[kind]+" · "+desc,box,z,{field:"gameplay",row,index,kind,value})
       }

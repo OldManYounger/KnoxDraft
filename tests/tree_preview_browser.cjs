@@ -84,6 +84,7 @@ async function run(){
     await scene("organic",216,216,53)
     await scene("overview",128,128,4.5)
     await act("plan")
+    await page.click('[data-layer="Vegetation"] .choose')
     for(const [name,cx,cy,prefix] of [["plan",232,120,"vegetation_trees"],["jumbo",216,216,"jumbo_tree"]]){
       await scene(name,cx,cy,49)
       const [x,y,id]=first.examples.find(([a,b,t])=>Math.abs(a-cx)<5&&Math.abs(b-cy)<5&&t.startsWith(prefix))
