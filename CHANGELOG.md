@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4 to 0.5 · [2026-12-15](https://github.com/OldManYounger/KnoxDraft/commit/f5495b5)
+
+### Updating and opening the editor
+
+- Close KnoxDraft and run either `.cmd` launcher once after updating. The launcher checks the cached executable against its source files and a Windows account record. KnoxDraft also verifies Python, Pillow, the WorldEd compiler and its supporting files before use.
+- Each launch opens a private session at a temporary local address. The launch link works once and expires after two minutes. Projects, artwork, downloads and editing commands require an active session.
+- The desktop app finds its own Edge window without reading other window titles. Closing the editor stops the local server.
+
+### Imports, exports and playtests
+
+- Added checks for malformed project and vanilla cell data, oversized archives, invalid tile definitions and unreadable artwork. The editor treats imported text as plain text and limits request sizes, connection times and simultaneous large operations.
+- Workshop checks remain optional. KnoxDraft reports skipped entries, flags duplicate mod IDs and asks you to review the required Workshop items before building.
+- Exports use a temporary copy of WorldEd to preserve your existing settings. KnoxDraft checks each ZIP against the completed build before downloading it.
+- Launching a playtest requires Windows confirmation. KnoxDraft checks the mod against the original build and verifies the copy in the new offline profile. If you staged Alder Rest before 0.5, keep your old saves and [playtest a fresh copy](README.md#try-the-alder-rest-sample).
+
+### Personal library and storage
+
+- Favorites, recent tiles, tags and prefabs now follow your working folder across desktop and browser sessions. If you used both modes, open each one once to [copy your library](docs/desktop.md#upgrading-a-personal-library). The original browser data stays intact.
+- **File → Privacy and storage** shows disk usage and lets you open the projects folder or save a local diagnostics report. The report excludes project names, folder paths, artwork and raw logs.
+- Review and confirm cleanup of previews older than one day and eligible builds, logs and playtest files older than 30 days. Cleanup protects active sessions, projects, libraries, game saves and pre-0.5 builds.
+
+### Documentation and testing
+
+- Revised the [README](README.md), [privacy guidance](README.md#privacy-and-distribution) and setup guides. Added a [tool for verifying installed file fingerprints](desktop/package_hashes.py) against the original packages.
+- Added regression tests for private sessions, launcher and dependency verification, imports, library migration, cleanup, downloads and playtest approval.
+
 ## 0.3 to 0.4 · [2026-12-15](https://github.com/OldManYounger/KnoxDraft/commit/f23c118)
 
 ### Matching pieces and personal tags
