@@ -4,11 +4,13 @@
 import {LAYERS,clamp,inRect,key,points} from "./model.js"
 import {splitTile,suggestLayer} from "./assets.js"
 import {doorTile} from "./doors.js"
+import {edgeLayers,edgeOf,familyOf,setEdge,slots,splitCorner,tileFamily} from "./edges.js"
 import {appendRooms,legacyRoom,portableRoom,roomField,wireRoomField} from "./rooms.js"
 import {forestBiomes,proceduralMarker} from "./foliage.js"
 import {loadPrefabs,savePreference} from "./storage.js"
 
 const maxPlanTiles=100000
+const edgeFamilies=["Walls","Frames","Doors","Windows"]
 const floors={oak:"floors_interior_tilesandwood_01_45",carpet:"floors_interior_carpet_01_0",slab:"floors_exterior_tilesandstone_01_0"}
 const roofs={slate:"roofs_03_55",brick:"roofs_03_23",none:null}
 const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max
@@ -34,15 +36,18 @@ function put(plan,z,name,x,y,tile){
   grid[key(x,y)]=tile
 }
 
+function fittings(kind,north){
+  const n=Number(north)
+  if(kind==="door")return {Frames:"fixtures_doors_frames_01_"+(6+n),Doors:"fixtures_doors_02_"+(4+n)}
+  if(kind==="window")return {Windows:"fixtures_windows_01_"+(56+n)}
+  return {}
+}
+
 function opening(plan,z,x,y,north,base,kind){
   // The tile property suffix names its north or west edge, even for the
   // opposite side of a building. Solid walls, cutouts and glass are distinct.
-  const n=Number(north),door=kind==="door"
-  put(plan,z,"Walls",x,y,"walls_exterior_house_01_"+(base+(door?10:8)+n))
-  if(door){
-    put(plan,z,"Frames",x,y,"fixtures_doors_frames_01_"+(6+n))
-    put(plan,z,"Doors",x,y,"fixtures_doors_02_"+(4+n))
-  }else put(plan,z,"Windows",x,y,"fixtures_windows_01_"+(56+n))
+  put(plan,z,"Walls",x,y,"walls_exterior_house_01_"+(base+(kind==="door"?10:8)+Number(north)))
+  for(const [layer,id] of Object.entries(fittings(kind,north)))put(plan,z,layer,x,y,id)
 }
 
 export function designBuilding({name="House",width:w=8,height:h=7,stories=1,basements=0,
@@ -141,7 +146,7 @@ export function checkPlan(p){
   return {...p,rooms:p.rooms.map(portableRoom)}
 }
 
-export function capturePlan(world,selection,name){
+export function capturePlan(world,selection,name,catalog){
   need(selection,"Use Select (V) to mark a building first.")
   const [x,y,w,h]=selection,box={x,y,w,h}
   const rooms=world.doc.rooms.filter(r=>inside(r,box))
@@ -151,13 +156,27 @@ export function capturePlan(world,selection,name){
   const p=emptyPlan(name,w+Number(east),h+Number(south))
   need(p.width<=128&&p.height<=128,"Select a smaller footprint (up to 128 × 128 including exterior walls).")
   p.rooms=rooms.map(r=>({...portableRoom(r),x:r.x-x,y:r.y-y}))
-  const border=new Set(["Walls","Frames","Doors","Windows"])
   for(const obj of world.visible(x,y,x+p.width-1,y+p.height-1)){
+    const outside=obj.x>=x+w||obj.y>=y+h
+    const a=obj.x-x,b=obj.y-y
     for(const [k,tile] of Object.entries(obj.stack)){
-      if((obj.x>=x+w||obj.y>=y+h)&&!border.has(layer(k)))continue
-      put(p,level(k),layer(k),obj.x-x,obj.y-y,tile)
+      const z=level(k)
+      let slot=layer(k)
+      // Some native squares store structural pieces in a spare stack
+      // or in the ground slot. Carry these edges to a blank project too.
+      const native=world.doc.vanilla&&(slot==="Floor"||slot.startsWith("Stack"))
+      const family=native?tileFamily(tile,catalog):familyOf(slot)
+      if(outside&&!edgeFamilies.includes(family))continue
+      if(native&&family){
+        const spare=slots(family).find(l=>!obj.stack[z+"_"+l]&&!p.layers[z+"_"+l]?.[key(a,b)])
+        if(spare){
+          if(!z&&slot==="Floor"&&!outside)p.voids[key(a,b)]=1
+          slot=spare
+        }
+      }
+      put(p,z,slot,a,b,tile)
       const biome=world.treeBiome(k,obj.x,obj.y)
-      if(biome!=null)(p.proceduralTrees??={})[key(obj.x-x,obj.y-y)]=biome
+      if(biome!=null)(p.proceduralTrees??={})[key(a,b)]=biome
     }
   }
   for(const [a,b] of points(selection)){
@@ -167,7 +186,9 @@ export function capturePlan(world,selection,name){
 }
 
 function checkLayer(blocked,k){
-  if(blocked?.has(layer(k))||blocked?.has(k))throw Error("Reveal and unlock "+layer(k)+" before editing it.")
+  const family=familyOf(layer(k))
+  if(blocked?.has(layer(k))||blocked?.has(k)||blocked?.has(family)||blocked?.has(level(k)+"_"+family))
+    throw Error("Reveal and unlock "+layer(k)+" before editing it.")
 }
 
 function protectSpawns(world,z,contains,movePrimary=false){
@@ -195,8 +216,9 @@ function preserveBase(world,x,y,blocked,catalog){
   const existing=world.tile("0_"+kind,x,y)
   if(existing){
     // Original shafts can have a wall and a railing in the same slot.
-    // Keep the railing above the wall on a free imported stack layer.
-    const extra=world.layers.find(k=>k.startsWith("Stack")&&!world.tile("0_"+k,x,y))
+    // Keep the railing above the wall in a second slot or a free stack.
+    const second=edgeFamilies.includes(kind)&&!world.tile("0_"+kind+"2",x,y)
+    const extra=second?kind+"2":world.layers.find(k=>k.startsWith("Stack")&&!world.tile("0_"+k,x,y))
     need(extra,"Move the "+kind+" sprite out of the Floor layer at "+world.absolute(x,y).join(", ")+" first.")
     checkLayer(blocked,"0_"+extra)
     world.set("0_"+extra,x,y,existing)
@@ -269,24 +291,96 @@ export function editFloorOpening(world,box,z,action,{material="oak",blocked,cata
   return count
 }
 
-export function renovateWall(world,x,y,z,kind,blocked){
-  need(world.tx&&integer(x,0,world.width-1)&&integer(y,0,world.height-1),"Choose an existing wall tile.")
-  need(["door","window","wall"].includes(kind),"Choose a door, window or solid wall.")
-  const current=world.tile(z+"_Walls",x,y)
-  const match=/^walls_exterior_house_01_(\d+)$/.exec(current)
-  need(match,"Select a straight exterior house wall on the Walls layer.")
-  const id=Number(match[1]),variant=id%16
-  need(id<64&&[0,1,4,5,8,9,10,11,12,13,14,15].includes(variant),"Keep corner tiles intact. Select a straight wall.")
-  const base=id-variant+(variant%8>=4?4:0)
-  need(base!==36,"This low wall has no matching door or window tiles.")
-  const p=emptyPlan("Opening",1,1)
-  if(kind==="wall")put(p,z,"Walls",0,0,"walls_exterior_house_01_"+(base+id%2))
-  else opening(p,z,0,0,!!(id%2),base,kind)
-  for(const name of ["Walls","Doors","Windows","Frames"]){
-    const k=z+"_"+name
-    checkLayer(blocked,k)
-    world.set(k,x,y,p.layers[k]?.["0,0"]??null)
+function edgeSlots(world,x,y,z,family,side,catalog){
+  return edgeLayers(world,x,y,z,family,catalog).filter(slot=>edgeOf(world.tile(z+"_"+slot,x,y),catalog)?.includes(side))
+}
+
+function wallSides(world,x,y,z,catalog){
+  return ["N","W"].filter(side=>edgeSlots(world,x,y,z,"Walls",side,catalog).length)
+}
+
+function matchingWall(current,side,kind,catalog,sets){
+  const north=side==="N"
+  const [sheet,n]=splitTile(current)
+  // Several shop groups reuse the same house opening. Prefer the stock
+  // wall on its original sheet over the first unrelated shop finish.
+  const section={wall:"Walls & corners",door:"Doorways",window:"Window openings"}[kind]
+  const role=kind==="wall"?(north?"North":"West"):side+" "+kind
+  let id
+  if(/^walls_(exterior_house_0[12]|interior_house_0[1-4]|interior_bathroom_01)$/.test(sheet)){
+    const base=n-n%16+(n%8>=4?4:0)
+    need(sheet!=="walls_exterior_house_01"||base!==36,"This low wall has no matching door or window tiles.")
+    id=sheet+"_"+(base+{wall:0,door:10,window:8}[kind]+Number(north))
+  }else{
+    const candidates=new Set()
+    for(const g of sets?.groups??[]){
+      if(g.kind!=="wall"||!g.pieces.some(([tile,group])=>tile===current&&["Walls & corners","Doorways","Window openings"].includes(group)))continue
+      const match=g.pieces.find(([,group,name])=>group===section&&name===role)
+      if(match)candidates.add(match[0])
+    }
+    need(candidates.size<=1,"Several finishes share this opening. Choose a piece from Matching pieces.")
+    id=candidates.values().next().value
   }
+  const flag={wall:"Wall",door:"DoorWall",window:"Window"}[kind]+side
+  if(id&&catalog){
+    const [name,index]=splitTile(id)
+    if(!(flag in (catalog[name]?.props?.[index]??{}))||tileFamily(id,catalog)!=="Walls")id=null
+  }
+  need(id,"No matching "+kind+" for this finish. Pick a compatible piece from the tile library.")
+  return id
+}
+
+export function renovateWall(world,x,y,z,kind,blocked,{side,catalog,sets}={}){
+  need(world.tx&&integer(x,0,world.width-1)&&integer(y,0,world.height-1)&&integer(z,world.minZ,world.maxZ),"Choose an existing wall tile.")
+  need(["door","window","wall"].includes(kind),"Choose a door, window or solid wall.")
+  const sides=wallSides(world,x,y,z,catalog)
+  need(sides.length,"Select a wall tile on the current floor.")
+  if(!side&&sides.length===1)side=sides[0]
+  need(sides.includes(side),"Choose the north or west edge of this corner.")
+  const occupied=family=>edgeSlots(world,x,y,z,family,side,catalog)
+  const walls=occupied("Walls")
+  need(walls.length===1,"Several walls share that edge. Remove the extra wall before changing the opening.")
+  const id=world.tile(z+"_"+walls[0],x,y)
+  const current=edgeOf(id,catalog)==="NW"?splitCorner(id,catalog)?.[side]:id
+  need(current,"This corner has no matching straight wall pieces.")
+  const change=matchingWall(current,side,kind,catalog,sets)
+  const parts=fittings(kind,side==="N")
+  const remove=[]
+  for(const family of ["Frames","Doors","Windows"]){
+    const existing=occupied(family)
+    need(existing.length<=1,"Several fixtures share that edge. Remove the extra piece first.")
+    if(!existing.length)continue
+    const k=z+"_"+existing[0],tile=world.tile(k,x,y)
+    if(family!=="Windows")need(!doorTile(...splitTile(tile))?.part,"Edit both halves of a double door with the tile tools.")
+    if(!parts[family]){
+      checkLayer(blocked,k)
+      checkLayer(blocked,z+"_"+family)
+      remove.push(k)
+    }
+  }
+  for(const k of remove){
+    if(k==="0_Floor")world.cutFloor(x,y,z)
+    else world.set(k,x,y,null)
+  }
+  setEdge(world,x,y,z,"Walls",change,catalog,blocked)
+  for(const [family,tile] of Object.entries(parts))setEdge(world,x,y,z,family,tile,catalog,blocked)
+}
+
+// An outer strip of a prefab can meet a perpendicular wall at the very
+// same square. Only share it when every incoming edge points the other way.
+function meetsOtherEdge(plan,z,pos,side,catalog){
+  if(side!=="N"&&side!=="W")return false
+  let found=false
+  for(const family of edgeFamilies){
+    for(const slot of slots(family)){
+      const id=plan.layers[z+"_"+slot]?.[pos]
+      if(!id)continue
+      const incoming=edgeOf(id,catalog)
+      if(!incoming||incoming.includes(side)||tileFamily(id,catalog)!==family)return false
+      found=true
+    }
+  }
+  return found
 }
 
 export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false,catalog}={}){
@@ -329,13 +423,17 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false,cata
       const interior=rooms.some(r=>r.z===level(k)&&obj.x>=r.x&&obj.x<r.x+r.w&&obj.y>=r.y&&obj.y<r.y+r.h)
       const vegetation=layer(k)==="Vegetation"||layer(k)==="FloorOverlay"&&!structuralTile(world,id,catalog)
       if(!replace&&target===id)continue
-      const wall=p.layers[level(k)+"_Walls"]?.[pos]
+      const z=level(k),family=tileFamily(id,catalog)
+      const wall=p.layers[z+"_Walls"]?.[pos]||p.layers[z+"_Walls2"]?.[pos]
+      const shared=family&&slots(family).some(slot=>p.layers[z+"_"+slot]?.[pos])
       if(!replace&&ground&&(target||interior||p.voids[pos])&&structuralTile(world,id,catalog))
         throw Error("The native Floor layer contains an existing structure. Move the building or choose replacement.")
-      if(!replace&&((ground&&!p.voids[pos])||(!interior&&!target&&!wall)))continue
+      if(!replace&&((ground&&!p.voids[pos])||(!interior&&!target&&!wall&&!shared)))continue
+      if(!replace&&!interior&&family&&(!target||familyOf(layer(k))===family)&&meetsOtherEdge(p,z,pos,edgeOf(id,catalog),catalog))continue
       if(!replace&&!ground&&!vegetation)throw Error("Existing construction in this footprint. Choose another site or enable replacement.")
       if(!target&&ground&&!p.voids[pos]&&!interior)continue
       checkLayer(blocked,k)
+      if(family)checkLayer(blocked,z+"_"+family)
       clear.push([k,obj.x,obj.y])
     }
   }
@@ -347,7 +445,10 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false,cata
   for(const [k,grid] of Object.entries(p.layers)){
     for(const [pos,tile] of Object.entries(grid)){
       const [a,b]=position(pos)
-      world.set(k,x+a,y+b,tile,k==="0_Vegetation"?p.proceduralTrees?.[pos]:undefined)
+      const previous=world.tile(k,x+a,y+b)
+      if(!replace&&previous&&previous!==tile&&tileFamily(tile,catalog)===familyOf(layer(k)))
+        setEdge(world,x+a,y+b,level(k),layer(k),tile,catalog,blocked)
+      else world.set(k,x+a,y+b,tile,k==="0_Vegetation"?p.proceduralTrees?.[pos]:undefined)
     }
   }
   if(replace&&levels.has(0)&&!d.vanilla&&d.voids){
@@ -425,10 +526,17 @@ export function checkRooms(world,catalog){
       })
     }
     function edge(a,b,side){
-      const wall=props(tile("Walls",a,b)),frameId=tile("Frames",a,b),frame=props(frameId)
+      // The same fixture can occupy either storage slot or an imported
+      // layer. Only the facing on the edge under review is relevant.
+      const piece=(family,x=a,y=b)=>{
+        const slots=edgeSlots(world,x,y,z,family,side,catalog)
+        if(slots.length>1)report("Overlapping "+family.toLowerCase()+" on the "+(side==="N"?"north":"west")+" edge.",x,y)
+        return slots.length?tile(slots[0],x,y):null
+      }
+      const wall=props(piece("Walls")),frameId=piece("Frames"),frame=props(frameId)
       // Stock double surrounds include the wall opening on the frame itself.
       if("DoorWall"+side in wall||"DoorWall"+side in frame){
-        const id=tile("Doors",a,b),leaf=id&&doorTile(...splitTile(id))
+        const id=piece("Doors"),leaf=id&&doorTile(...splitTile(id))
         const pair=frameId?.startsWith("fixtures_doors_frames_01_")&&doorTile(...splitTile(frameId))
         const hasFrame="doorFr"+side in frame
         const blocked=obstructed(a,b)||obstructed(a-Number(side==="W"),b-Number(side==="N"))
@@ -445,8 +553,8 @@ export function checkRooms(world,catalog){
           const step=pair.part===1?1:-1
           const x2=a+(side==="N"?step:0),y2=b+(side==="W"?step:0)
           if(pair.side!==side||pair.part!==leaf?.part||
-             tile("Frames",x2,y2)!=="fixtures_doors_frames_01_"+pair.mate||
-             tile("Doors",x2,y2)!=="fixtures_doors_02_"+leaf.mate)
+             piece("Frames",x2,y2)!=="fixtures_doors_frames_01_"+pair.mate||
+             piece("Doors",x2,y2)!=="fixtures_doors_02_"+leaf.mate)
             doorIssue("Match both halves of the double door and frames in order.")
           else if("DoorWall"+side in wall||"Wall"+side in wall||"Window"+side in wall||"WallNW" in wall)
             doorIssue("Remove the wall behind the double frame. It already includes the opening.")
@@ -455,9 +563,13 @@ export function checkRooms(world,catalog){
         else if(!blocked)access=true
         if(!hasFrame&&!pair?.part)doorIssue("Door opening needs a matching frame.")
         if(blocked)doorIssue("Clear the approach to the door.")
-      }else if("Window"+side in wall){
-        if(!("window"+side in props(tile("Windows",a,b))))report("Window opening needs matching glass.",a,b)
-      }else if(!("WallNW" in wall||"Wall"+side in wall))report("Perimeter wall is incomplete.",a,b)
+      }else if(!("WallNW" in wall||"Wall"+side in wall||"WallNWTrans" in wall||"Wall"+side+"Trans" in wall)){
+        // Some shop windows include the opening and glass in one sprite.
+        const glass=props(piece("Windows"))
+        if("Window"+side in wall||"Window"+side in glass){
+          if(!("window"+side in glass))report("Window opening needs matching glass.",a,b)
+        }else report("Perimeter wall is incomplete.",a,b)
+      }
     }
     for(let a=x;a<x+w;a++){edge(a,y,"N");edge(a,y+h,"N")}
     for(let b=y;b<y+h;b++){edge(x,b,"W");edge(x+w,b,"W")}
@@ -510,13 +622,12 @@ function preview(canvas,p,z,catalog){
       else ctx.fillRect(x+.12,y+.12,.76,.76)
     })
   }
-  for(const k of ["Walls","Windows","Doors"]){
-    ctx.fillStyle={Walls:"#d9e0e5",Windows:"#6bc4f7",Doors:"#f8ab67"}[k]
-    each(k,(x,y,id)=>{
-      const i=id.lastIndexOf("_"),props=catalog[id.slice(0,i)]?.props?.[id.slice(i+1)]??{}
-      const names=Object.keys(props)
-      if("WallNW" in props||names.some(n=>/^(Wall|[wW]indow|DoorWall|door)W$/.test(n)))ctx.fillRect(x-.085,y,.17,1)
-      if("WallNW" in props||names.some(n=>/^(Wall|[wW]indow|DoorWall|door)N$/.test(n)))ctx.fillRect(x,y-.085,1,.17)
+  for(const k of edgeFamilies){
+    ctx.fillStyle={Walls:"#d9e0e5",Frames:"#cfb987",Windows:"#6bc4f7",Doors:"#f8ab67"}[k]
+    for(const slot of slots(k))each(slot,(x,y,id)=>{
+      const side=edgeOf(id,catalog)
+      if(side?.includes("W"))ctx.fillRect(x-.085,y,.17,1)
+      if(side?.includes("N"))ctx.fillRect(x,y-.085,1,.17)
     })
   }
   ctx.restore()
@@ -528,7 +639,7 @@ const templates=[
   designBuilding({name:"Brick house with cellar",width:9,height:8,basements:1,walls:0,roof:"brick"})
 ]
 
-export function installBuildings({s,view,catalog,actions,modal,notice,refresh,transaction,setTool,btn,escape}){
+export function installBuildings({s,view,catalog,sets,actions,modal,notice,refresh,transaction,setTool,btn,escape}){
   const $=sel=>document.querySelector(sel)
   const page=(tab,body,footer="")=>{
     const nav='<nav class="building-tabs">'+[["buildings","Build"],["openings","Wall openings"],["floorOpenings","Floor openings"],["prefabs","Prefabs"],["checkRooms","Check rooms"]]
@@ -689,16 +800,31 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
   actions.openings=()=>{
     const [ox,oy]=abs(0,0),w=s.world
     const [x,y]=s.selection??[Math.floor(view.x),Math.floor(view.y)]
-    page("openings",'<p>Select a single wall tile with V or enter its world coordinates. Use a straight house wall on the active floor. Corners stay intact.</p>'+
-      '<div class="row">'+number("edge-x","World X",x+ox,ox,ox+w.width-1)+number("edge-y","World Y",y+oy,oy,oy+w.height-1)+
+    page("openings",'<p>Select one wall square with V or enter its world coordinates. At a corner, choose the edge to change.</p>'+
+      '<div class="row">'+number("edge-x","World X",x+ox,ox,ox+w.width-1)+number("edge-y","World Y",y+oy,oy,oy+w.height-1)+'</div>'+
+      '<div class="row">'+select("edge-side","Wall edge",[["N","North"],["W","West"]],s.edgeMode==="W"?"W":"N")+
       select("edge","Change to",[["door","Door"],["window","Window"],["wall","Solid wall"]],"door")+'</div>'+
-      '<p>Floor '+s.floor+' · Updates the wall, door, frame and glass as one edit.</p>',
+      '<p id="b-edge-note"></p>',
       btn("close","Cancel",null,"button")+button("renovate","Update wall",true))
+    const review=()=>{
+      const a=+read("edge-x")-ox,b=+read("edge-y")-oy,field=get("edge-side")
+      const sides=integer(a,0,w.width-1)&&integer(b,0,w.height-1)?wallSides(w,a,b,s.floor,catalog):[]
+      for(const option of field.options)option.disabled=!sides.includes(option.value)
+      if(!sides.includes(field.value))field.value=sides[0]??""
+      field.disabled=sides.length<2
+      get("renovate").disabled=!sides.length
+      get("edge-note").textContent="Floor "+s.floor+" · "+(sides.length?
+        "Updates the wall and fixtures on the "+(field.value==="N"?"north":"west")+" edge only.":
+        "Select a square with a wall on this floor.")
+      $("#problem").textContent=""
+    }
+    get("edge-x").oninput=get("edge-y").oninput=get("edge-side").onchange=get("edge").onchange=review
+    review()
     get("renovate").onclick=()=>{
       const a=+read("edge-x")-ox,b=+read("edge-y")-oy
       let ok=false
       transaction("Change wall opening",()=>{
-        renovateWall(w,a,b,s.floor,read("edge"),new Set([...s.hidden,...s.locked]))
+        renovateWall(w,a,b,s.floor,read("edge"),new Set([...s.hidden,...s.locked]),{side:read("edge-side"),catalog,sets})
         ok=true
       })
       if(ok){
@@ -743,7 +869,7 @@ export function installBuildings({s,view,catalog,actions,modal,notice,refresh,tr
     }
     get("capture").onclick=()=>{
       try{
-        const p=capturePlan(s.world,s.selection,read("name").trim())
+        const p=capturePlan(s.world,s.selection,read("name").trim(),catalog)
         update([...local,p],all.length)
       }catch(err){error(err)}
     }

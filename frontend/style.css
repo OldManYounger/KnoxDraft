@@ -125,6 +125,10 @@ small{font-size:11px;color:var(--muted);font-weight:400}
 #floorbar button.on{background:var(--tint);border-color:#3b6c61}
 #floorbar strong{display:block;min-width:25px;text-align:center}
 #layers{overflow:auto;min-height:80px;flex:1;padding:0 8px 10px}
+#edge-target{padding:0 10px 8px;color:var(--sub);font-size:12px;flex-shrink:0}
+#edge-label{margin:0 0 4px 4px}
+#edge-target [role=group]{display:flex;gap:2px;border-radius:7px;background:var(--shade);padding:2px}
+#edge-target button{flex:1;min-width:0;padding:4px}
 .layer{display:flex;align-items:center;border:1px solid transparent;border-radius:5px;margin-bottom:2px;height:clamp(26px,calc(6vh - 25px),38px)}
 .layer:hover{background:#252c34}
 .layer button{padding:4px 6px;font-size:12px}

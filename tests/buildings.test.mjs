@@ -27,6 +27,10 @@ const art={
   floors_interior_tilesandwood_01:flags([45,"solidfloor"]),
   floors_exterior_tilesandstone_01:flags([0,"solidfloor"])
 }
+const insideSheet="walls_interior_house_01_"
+const corners={...art,walls_interior_house_01:flags([0,"WallW"],[1,"WallN"],[2,"WallNW"],
+  [8,"WindowW"],[9,"WindowN"],[10,"DoorWallW"],[11,"DoorWallN"])}
+Object.assign(corners.walls_interior_house_01.props[2],{CornerNorthWall:insideSheet+1,CornerWestWall:insideSheet+0})
 
 test("placing a furnished stair shaft and roof forms one undoable edit",()=>{
   const w=makeWorld(),original=w.doc.spawn
@@ -89,6 +93,158 @@ test("all facade directions use the corresponding wall, door and frame flags",()
     assert.equal(w.tile("0_Walls",x,y),"walls_exterior_house_01_"+(16+Number(ns)))
     assert.throws(()=>edit(w,()=>renovateWall(w,32,48,0,"window")),/corner/)
   }
+})
+
+test("a combined interior corner can gain a door and a window one edge at a time",()=>{
+  const w=makeWorld()
+  construct(w,designBuilding())
+  const at=k=>w.tile("0_"+k,32,48)
+  const change=(side,kind,blocked=[])=>edit(w,()=>renovateWall(w,32,48,0,kind,new Set(blocked),{side,catalog:corners}))
+  edit(w,()=>w.set("0_Walls",32,48,insideSheet+2))
+  assert.throws(()=>change("N","door",["Walls2"]),/unlock/)
+  assert.equal(at("Walls"),insideSheet+2)
+  assert.equal(at("Walls2"),null)
+  change("N","door")
+  assert.equal(at("Walls"),insideSheet+0)
+  assert.equal(at("Walls2"),insideSheet+11)
+  assert.equal(at("Frames"),"fixtures_doors_frames_01_7")
+  assert.equal(at("Doors"),"fixtures_doors_02_5")
+  change("W","window",["Doors","Frames"])
+  assert.equal(at("Walls"),insideSheet+8)
+  assert.equal(at("Windows"),"fixtures_windows_01_56")
+  assert.equal(at("Walls2"),insideSheet+11)
+  assert.deepEqual(checkRooms(w,corners),[])
+  change("W","door")
+  assert.equal(at("Doors2"),"fixtures_doors_02_4")
+  assert.equal(at("Frames2"),"fixtures_doors_frames_01_6")
+  assert.equal(at("Windows"),null)
+  assert.deepEqual(checkRooms(w,corners),[])
+  assert.throws(()=>change("W","window",["0_Frames2"]),/unlock/)
+  assert.throws(()=>change("W","window",["Doors"]),/unlock/)
+  assert.equal(at("Doors2"),"fixtures_doors_02_4")
+  change("N","window")
+  assert.equal(at("Doors"),null)
+  assert.equal(at("Doors2"),"fixtures_doors_02_4")
+  assert.equal(at("Frames2"),"fixtures_doors_frames_01_6")
+  assert.equal(at("Windows"),"fixtures_windows_01_57")
+  assert.deepEqual(checkRooms(w,corners),[])
+  change("W","window")
+  assert.equal(at("Windows2"),"fixtures_windows_01_56")
+  assert.deepEqual(checkRooms(w,corners),[])
+  change("N","wall")
+  assert.equal(at("Walls2"),insideSheet+1)
+  assert.equal(at("Windows"),null)
+  assert.equal(at("Windows2"),"fixtures_windows_01_56")
+  w.history()
+  assert.equal(at("Windows"),"fixtures_windows_01_57")
+  w.history(true)
+  assert.deepEqual(checkRooms(w,corners),[])
+})
+
+test("renovations respect cross-sheet finish matches and protect the perpendicular wall",()=>{
+  const w=makeWorld(),catalog={...art,finish_a:flags([0,"WallN"]),finish_b:flags([17,"DoorWallN"])}
+  const sets={groups:[{kind:"wall",pieces:[["finish_a_0","Walls & corners","North"],["finish_b_17","Doorways","N door"]]}]}
+  edit(w,()=>{
+    w.set("0_Walls",32,48,"finish_a_0")
+    w.set("0_Walls2",32,48,"walls_exterior_house_01_16")
+  })
+  const change=(kind,opts={})=>edit(w,()=>renovateWall(w,32,48,0,kind,undefined,{side:"N",catalog,sets,...opts}))
+  assert.throws(()=>change("window"),/No matching window/)
+  change("door")
+  assert.equal(w.tile("0_Walls",32,48),"finish_b_17")
+  assert.equal(w.tile("0_Walls2",32,48),"walls_exterior_house_01_16")
+  change("wall")
+  assert.equal(w.tile("0_Walls",32,48),"finish_a_0")
+  assert.equal(w.tile("0_Doors",32,48),null)
+})
+
+test("room checks require matching fixtures on each edge, including secondary slots",()=>{
+  const w=makeWorld()
+  construct(w,designBuilding())
+  const change=(side,kind)=>edit(w,()=>renovateWall(w,32,48,0,kind,undefined,{side}))
+  const clear=slot=>edit(w,()=>w.set("0_"+slot,32,48,null))
+  const expect=(slot,part)=>{
+    clear(slot)
+    assert.ok(checkRooms(w,art).some(i=>i.message.includes(part)))
+    w.history()
+  }
+  change("W","door")
+  change("N","door")
+  assert.deepEqual(checkRooms(w,art),[])
+  expect("Frames","matching frame")
+  expect("Doors2","matching door")
+  expect("Walls2","Perimeter wall")
+  change("N","window")
+  change("W","window")
+  expect("Windows","matching glass")
+  expect("Windows2","matching glass")
+  edit(w,()=>w.set("0_Walls2",32,48,"walls_exterior_house_01_25"))
+  assert.ok(checkRooms(w,art).some(i=>i.message.includes("Overlapping walls")))
+})
+
+test("a combined shop window includes its wall opening only on its own edge",()=>{
+  const w=makeWorld(),catalog={...art,shop:{props:{0:{WindowN:"",windowN:""}}}}
+  construct(w,designBuilding())
+  edit(w,()=>{
+    w.set("0_Walls",32,48,"walls_exterior_house_01_16")
+    w.set("0_Windows",32,48,"shop_0")
+  })
+  assert.deepEqual(checkRooms(w,catalog),[])
+  edit(w,()=>w.set("0_Walls",32,48,null))
+  assert.ok(checkRooms(w,catalog).some(i=>i.message.includes("Perimeter wall")))
+})
+
+test("wall checks and updates follow native stacks, preserving the original floor and opposite fixtures",()=>{
+  const world=makeWorld()
+  construct(world,designBuilding())
+  const d=world.doc
+  d.vanilla={roomVersion:1,patterns:[["Floor","Walls","Stack01","Frames","Stack02","Doors","Stack03"]],order:{"0:32,48":0}}
+  const native={
+    Walls:insideSheet+10,Stack01:insideSheet+11,
+    Frames:"fixtures_doors_frames_01_6",Stack02:"fixtures_doors_frames_01_7",
+    Doors:"fixtures_doors_02_4",Stack03:"fixtures_doors_02_5"
+  }
+  for(const [slot,id] of Object.entries(native))(d.layers["0_"+slot]??={})["32,48"]=id
+  const w=new World(d)
+  assert.deepEqual(checkRooms(w,corners),[])
+  const change=locked=>edit(w,()=>renovateWall(w,32,48,0,"window",new Set(locked),{side:"N",catalog:corners}))
+  for(const slot of ["Stack01","Stack02","Stack03","Walls","Doors","Frames"]){
+    assert.throws(()=>change([slot]),/unlock/)
+    for(const [layer,id] of Object.entries(native))assert.equal(w.tile("0_"+layer,32,48),id)
+  }
+  change()
+  for(const slot of ["Walls","Frames","Doors"])assert.equal(w.tile("0_"+slot,32,48),native[slot])
+  assert.equal(w.tile("0_Stack01",32,48),insideSheet+9)
+  assert.equal(w.tile("0_Stack02",32,48),null)
+  assert.equal(w.tile("0_Stack03",32,48),null)
+  assert.equal(w.tile("0_Windows",32,48),"fixtures_windows_01_57")
+  assert.equal(w.tile("0_Floor",32,48),oak)
+  assert.deepEqual(checkRooms(w,corners),[])
+  w.history()
+  for(const [layer,id] of Object.entries(native))assert.equal(w.tile("0_"+layer,32,48),id)
+  const prefab=capturePlan(w,[32,48,8,7],"From vanilla",corners)
+  const dest=makeWorld()
+  construct(dest,prefab)
+  assert.equal(dest.tile("0_Walls2",32,48),insideSheet+11)
+  assert.equal(dest.tile("0_Frames2",32,48),native.Stack02)
+  assert.equal(dest.tile("0_Doors2",32,48),native.Stack03)
+  assert.deepEqual(checkRooms(dest,corners),[])
+})
+
+test("an edge in an imported ground slot survives changing the perpendicular edge",()=>{
+  const d=makeWorld().doc
+  d.vanilla={roomVersion:1,patterns:[],order:{}}
+  d.layers={"0_Floor":{"32,48":insideSheet+0},"0_Walls":{"32,48":insideSheet+1}}
+  const w=new World(d)
+  const change=(side,locked=[])=>edit(w,()=>renovateWall(w,32,48,0,"door",new Set(locked),{side,catalog:corners}))
+  change("N",["Floor"])
+  assert.equal(w.tile("0_Floor",32,48),insideSheet+0)
+  assert.throws(()=>change("W",["Floor"]),/unlock/)
+  change("W")
+  assert.equal(w.tile("0_Floor",32,48),insideSheet+10)
+  assert.equal(w.tile("0_Walls",32,48),insideSheet+11)
+  assert.equal(w.tile("0_Doors2",32,48),"fixtures_doors_02_4")
+  assert.equal(w.tile("0_Doors",32,48),"fixtures_doors_02_5")
 })
 
 test("door checks distinguish working singles, swing artwork and two-square stock entrances",()=>{
@@ -168,6 +324,33 @@ test("a captured interior includes exterior strips, stacked rooms and basement o
   assert.deepEqual(checkRooms(w,art),[])
 })
 
+test("prefabs can meet perpendicular edges without overwriting them or placing two on one side",()=>{
+  const w=makeWorld()
+  const north=insideSheet+11,west=insideSheet+8
+  edit(w,()=>{
+    w.set("0_Walls",32,48,north)
+    w.set("0_Frames",32,48,"fixtures_doors_frames_01_7")
+    w.set("0_Doors",32,48,"fixtures_doors_02_5")
+  })
+  const addition={version:1,name:"Window",width:1,height:1,voids:{},rooms:[],layers:{
+    "0_Walls":{"0,0":west},"0_Windows":{"0,0":"fixtures_windows_01_56"}}}
+  const stamp=(blocked=[])=>construct(w,addition,32,48,{catalog:corners,blocked:new Set(blocked)})
+  assert.throws(()=>stamp(["Walls2"]),/unlock/)
+  assert.equal(w.tile("0_Walls",32,48),north)
+  stamp()
+  assert.equal(w.tile("0_Walls",32,48),north)
+  assert.equal(w.tile("0_Walls2",32,48),west)
+  assert.equal(w.tile("0_Frames",32,48),"fixtures_doors_frames_01_7")
+  assert.equal(w.tile("0_Doors",32,48),"fixtures_doors_02_5")
+  assert.equal(w.tile("0_Windows",32,48),"fixtures_windows_01_56")
+  addition.layers["0_Walls"]["0,0"]=insideSheet+0
+  assert.throws(()=>stamp(),/Existing construction/)
+  w.history()
+  assert.equal(w.tile("0_Walls",32,48),north)
+  assert.equal(w.tile("0_Walls2",32,48),null)
+  assert.equal(w.tile("0_Windows",32,48),null)
+})
+
 test("locked layers, clipping, crossing cells and partial replacement leave the map intact",()=>{
   const p=designBuilding(),w=makeWorld()
   assert.throws(()=>construct(w,p,32,48,{blocked:new Set(["Windows"])}),/unlock/)
@@ -217,7 +400,7 @@ test("room review catches an incomplete stairwell, glass, floor, ceiling and ove
 
 test("prefab import rejects malformed layers, positions, openings, tile IDs and room fields",()=>{
   const p=designBuilding()
-  assert.throws(()=>checkPlan({...p,layers:{"0_Walls2":{}}}),/layer/)
+  assert.throws(()=>checkPlan({...p,layers:{"0_Walls3":{}}}),/layer/)
   assert.throws(()=>checkPlan({...p,layers:{"0_Floor":{"01,1":oak}}}),/tile/)
   assert.throws(()=>checkPlan({...p,layers:{"0_Floor":{"1,1":"../atlas_1"}}}),/tile/)
   assert.throws(()=>checkPlan({...p,layers:{"0_Floor":{"1,1":"CON_1"}}}),/tile/)

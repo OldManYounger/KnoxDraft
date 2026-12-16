@@ -101,6 +101,23 @@ test("placement into a populated vanilla cell assigns one group per building and
   assert.throws(()=>appendRooms(w,w.doc.rooms,[rect(210,12),rect(260,12)]),/one native cell/)
 })
 
+test("prefab border strips include both walls and every secondary fixture, but omit unrelated furniture",()=>{
+  const w=world()
+  place(w,designBuilding(),30,30)
+  const fixtures={Walls2:"walls_exterior_house_01_27",Frames2:"fixtures_doors_frames_01_7",
+    Doors2:"fixtures_doors_02_5",Windows2:"fixtures_windows_01_56"}
+  for(const slot of Object.keys(fixtures))w.raw("0_"+slot,38,33,fixtures[slot])
+  w.raw("0_Furniture",38,33,"furniture_shelving_01_23")
+  const cap=capturePlan(w,[30,30,8,7],"Edges")
+  assert.equal(cap.layers["0_Furniture"]?.["8,3"],undefined)
+  place(w,cap,90,90)
+  for(const [slot,id] of Object.entries(fixtures))assert.equal(w.tile("0_"+slot,98,93),id)
+  w.history()
+  assert.equal(w.tile("0_Walls2",98,93),null)
+  w.history(true)
+  assert.equal(w.tile("0_Walls2",98,93),fixtures.Walls2)
+})
+
 test("basement prefab placement on a native map preserves existing openings and room identities through undo and redo",()=>{
   const w=world(),native=structuredClone(w.doc.rooms)
   w.doc.voids={"20,45":1}

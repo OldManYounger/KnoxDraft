@@ -252,9 +252,9 @@ class ExchangeTests(unittest.TestCase):
                 self.assertEqual(doc["layers"]["1_Walls"], {"4,3": "test_2"})
 
     def test_unrecognized_layers_are_reported(self):
-        doc, warnings = import_project("map.tmx", MAP.replace(b"1_Walls", b"1_Walls2"))
+        doc, warnings = import_project("map.tmx", MAP.replace(b"1_Walls", b"1_Walls3"))
         self.assertEqual(doc["layers"], {})
-        self.assertIn("Walls2", " ".join(warnings))
+        self.assertIn("Walls3", " ".join(warnings))
 
     def test_reject_unsafe_or_unrepresentable_inputs(self):
         for filename, raw, error in [

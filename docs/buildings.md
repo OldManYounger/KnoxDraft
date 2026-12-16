@@ -31,9 +31,19 @@ For stairs you place by hand, select the three squares directly above the flight
 
 For a random interior, create a [procedural basement zone](zone-properties.md#create-a-procedural-basement). Leave the ground intact for the game to open. Move or remove any overlapping project marker before placing a fixed basement. A fixed basement takes priority over a vanilla marker in the same area.
 
+## Work on a corner
+
+The same square can hold a north wall and a west wall with different finishes. Pick a north doorway from the library, then paint a west wall on the same square. Either order works. The sprite determines which edge you paint. Keep wall openings on **Walls**, trim for a door on **Frames**, doors on **Doors** and glass on **Windows**. Each layer holds both directions.
+
+Choose **Walls**, **Frames**, **Doors** or **Windows** to see the edge controls in Layers. With **Auto**, press **I** to sample or **E** to erase. At a corner, point near the edge you want and check the highlighted line before clicking. A single edge can be targeted anywhere on its square. **North** or **West** limits sampling, erasing, copying, cutting and deleting to that edge. **Auto** includes both edges when working with a rectangular selection. **Alt + click** still picks the top visible tile.
+
+When you edit one edge of a combined corner, KnoxDraft uses the matching straight piece to keep the other edge. If a special corner has no matching pieces, treat it as a single tile. Placing a combined corner intentionally replaces both walls. **Ctrl+Z** restores the previous arrangement.
+
 ## Add an opening
 
-Select a single straight exterior wall tile with **V**. Open **Buildings → Openings**, choose a door, window or solid wall and click **Update wall**. The editor uses the selected floor, keeps the wall direction and finish, and changes the frame, glass and door together. This operation supports straight `walls_exterior_house_01` pieces from the builder. Keep the corner pieces intact.
+Select a square using **V** and open **Buildings → Wall openings**. At a corner, choose **North** or **West**. Choose **Door**, **Window** or **Solid wall**, then click **Update wall**. KnoxDraft updates the wall and its fixtures together on that edge and keeps the other edge intact. For example, change the north wall to a door and leave the west wall solid.
+
+The tool uses matching pieces for the existing finish. Use the tile library for double doors and finishes without a matching opening. When painting by hand, each stroke changes only its own layer. Remove any old door, frame or glass you no longer need on that side.
 
 ## Reuse a design
 

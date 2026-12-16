@@ -114,6 +114,14 @@
       <button data-action="single" title="Isolate current floor"><i data-icon="Layers"></i></button>
     </div>
     <div class="panel-head"><i data-icon="Layers"></i>Layers<div class="grow"></div><button id="allLayers" data-action="reveal" title="Show all layers"><i data-icon="Eye"></i></button></div>
+    <div id="edge-target" hidden>
+      <div id="edge-label">Sample, erase and select</div>
+      <div role="group" aria-labelledby="edge-label">
+        <button data-action="edge" data-edge="auto" title="Use the nearest edge at corners. Area selections include both edges.">Auto</button>
+        <button data-action="edge" data-edge="N" title="Sample, erase or copy only the north edge">North</button>
+        <button data-action="edge" data-edge="W" title="Sample, erase or copy only the west edge">West</button>
+      </div>
+    </div>
     <div id="layers"></div>
     <div class="panel-head inspect"><i data-icon="SlidersHorizontal"></i>Inspector</div>
     <div id="inspector"></div>

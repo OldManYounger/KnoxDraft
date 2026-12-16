@@ -39,6 +39,7 @@ export function suggestLayer(id,catalog){
   if("doorN" in props||"doorW" in props)return "Doors"
   if("doorFrN" in props||"doorFrW" in props)return "Frames"
   if("DoorWallN" in props||"DoorWallW" in props||"WindowN" in props||"WindowW" in props)return "Walls"
+  if(["WallW","WallN","WallNW","WallWTrans","WallNTrans","WallNWTrans","DoorWallNTrans","DoorWallWTrans"].some(k=>k in props))return "Walls"
   // Flower beds also carry solidfloor. Keep their underlying terrain intact.
   if(meta?.category==="Vegetation")return "Vegetation"
   if("solidfloor" in props||/^(blends|floors|street_curbs)/.test(name))return "Floor"

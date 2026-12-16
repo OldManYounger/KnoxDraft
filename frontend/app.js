@@ -3,6 +3,7 @@ import {api,connect} from "./session.js"
 import {installStorage,savePreference} from "./storage.js"
 import {icons} from "./icons.js"
 import {World,LAYERS,clamp,rect,points,line,layerName,newWorld} from "./model.js"
+import {familyOf,directional,slots,edgeOf,tileFamily,readEdge,setEdge,eraseEdge,areaEdges,eraseAreaEdges} from "./edges.js"
 import {Textures,createIndex,picks,suggestLayer} from "./assets.js"
 import {Viewport} from "./render.js"
 import {installTransforms} from "./transforms.js"
@@ -30,8 +31,10 @@ const toggle=(action,state)=>$$('[data-action="'+action+'"]').forEach(el=>{
 })
 const fresh=()=>crypto.randomUUID().replaceAll("-","")
 const s={layer:"Vegetation",tile:picks[0],tool:"brush",floor:0,hidden:new Set(),locked:new Set(),
-  size:1,roadSize:6,room:"livingroom",cursor:null,selection:null,preview:null,paste:null}
+  size:1,roadSize:6,room:"livingroom",cursor:null,selection:null,preview:null,paste:null,
+  edgeMode:"auto",edgePreview:null,near:"N"}
 const active=()=>s.floor+"_"+s.layer
+const layerCount=layer=>slots(layer).reduce((n,k)=>n+(s.world.counts[s.floor+"_"+k]||0),0)
 let view, tex, catalog, index, byId, current, drag, clipboard, space=false, timer, job
 const actions={}
 let orientation=()=>{},author=()=>{},zones,forest,loot,matches
@@ -152,6 +155,7 @@ function openDoc(doc,id=fresh(),status="Example",position=null){
   clearTimeout(viewTimer)
   current={id,dirty:false,saved:status==="Saved"||status==="Recovered"}
   s.world=new World(doc,changed)
+  s.edgeMode="auto";s.edgePreview=null
   s.sample=null
   s.sampleBiome=undefined
   if(treeMarker(s.tile))s.tile=picks[0]
@@ -394,7 +398,7 @@ function choose(id,layer=suggestLayer(id,catalog),sample=null){
   s.sample=sample
   s.sampleFloor=sample?s.floor:null
   s.sampleBiome=sample&&treeMarker(id)?s.world.treeBiome(s.floor+"_"+layer,...sample):undefined
-  s.tile=id;s.layer=layer
+  s.tile=id;s.layer=familyOf(layer)
   recent=[id,...recent.filter(v=>v!==id)].slice(0,48)
   savePreference("recent",recent).catch(fail)
   for(const el of $$(".tile"))el.classList.toggle("chosen",el.dataset.id===id)
@@ -421,7 +425,8 @@ function inspector(){
   tex.icon($("#activeTile canvas"),visual||s.tile)
   const props=Object.entries(f.props).filter(([k])=>!["CustomName","GroupName"].includes(k))
   const inspect=loot?.sampled()?btn("sampleLoot","Inspect loot","PackageOpen"):""
-  $("#inspector").innerHTML=prop("Tile",s.tile)+prop("On layer",(s.world.counts[active()]||0).toLocaleString()+" tiles")+
+  const count=layerCount(s.layer)
+  $("#inspector").innerHTML=prop("Tile",s.tile)+prop("On layer",count.toLocaleString()+(count===1?" tile":" tiles"))+
     (t?.door?'<div class="door-hint">'+escape(t.door.hint)+'</div>':
       props.slice(0,2).map(([k,v])=>prop(k,v||"Yes")).join(""))+btn("details","Tile properties","ChevronRight")+inspect
 }
@@ -489,6 +494,7 @@ function setTool(tool){
   }else if(tool==="inspect"){
     options.innerHTML='<span id="loot-hint">Click a highlighted container</span>'
   }else options.textContent=tools[tool][1]
+  updateEdge()
   view.dirty()
 }
 function refresh(){
@@ -502,11 +508,18 @@ function refresh(){
   $('[data-action="up"]').disabled=s.floor===s.world.maxZ
   $('[data-action="undo"]').disabled=!s.world.undoStack.length
   $('[data-action="redo"]').disabled=!s.world.redoStack.length
-  $("#layers").innerHTML=s.world.layers.slice().reverse().map(l=>{
+  $("#edge-target").hidden=!directional(s.layer)
+  for(const el of $$("[data-edge]")){
+    const on=el.dataset.edge===s.edgeMode
+    el.classList.toggle("on",on);el.setAttribute("aria-pressed",String(on))
+  }
+  updateEdge()
+  $("#layers").innerHTML=s.world.layers.filter(l=>l===familyOf(l)).reverse().map(l=>{
     const locked=s.locked.has(l),off=s.hidden.has(l)
+    const count=layerCount(l)
     return '<div data-layer="'+l+'" class="layer'+(s.layer===l?" active":"")+(off?" off":"")+'">'+
       btn("eye","",off?"EyeOff":"Eye","eye",(off?"Show ":"Hide ")+layerName(l))+
-      btn("choose",layerName(l),glyphs[l]||"SquareStack","choose",layerName(l)+" · "+(s.world.counts[s.floor+"_"+l]||0)+" placed")+
+      btn("choose",layerName(l),glyphs[l]||"SquareStack","choose",layerName(l)+" · "+count+" placed")+
       btn("lock","",locked?"Lock":"LockOpen","lock"+(locked?" held":""),(locked?"Unlock ":"Lock ")+layerName(l))+'</div>'
   }).join("")
   const layers=$("#layers")
@@ -534,8 +547,13 @@ const flip=(set,name)=>set.has(name)?set.delete(name):set.add(name)
 for(const a of ["choose","eye","lock"])actions[a]=el=>{
   const l=el.closest(".layer").dataset.layer
   if(a==="choose")s.layer=l
-  else flip(a==="eye"?s.hidden:s.locked,l)
+  else for(const slot of slots(l))flip(a==="eye"?s.hidden:s.locked,slot)
   refresh()
+}
+actions.edge=el=>{
+  s.edgeMode=el.dataset.edge
+  refresh()
+  canvas.focus({preventScroll:true})
 }
 actions.reveal=()=>{s.hidden.clear();refresh()}
 for(const k of ["grid","cut","labels","single"])actions[k]=()=>{
@@ -586,6 +604,60 @@ actions.goto=()=>{
 function canPaint(layer=s.layer){
   if(s.locked.has(layer)||s.hidden.has(layer))throw Error(layerName(layer)+" is locked or hidden.")
 }
+const blockedLayers=()=>new Set([...s.locked,...s.hidden])
+const edgeName=side=>({N:"north",W:"west",NW:"both"})[side]
+function updateEdge(pointerOnly=false){
+  s.edgePreview=null
+  if(!s.world||s.paste)return
+  if(!pointerOnly)$("#hint").textContent=tools[s.tool][3]
+  if(!directional(s.layer))return
+  const editing=s.tool==="erase"||s.tool==="pick"
+  const painting=["brush","rect","line","fill"].includes(s.tool)
+  const side=painting?edgeOf(s.tile,catalog):null
+  if(!pointerOnly&&editing)$("#hint").textContent=s.edgeMode==="auto"?
+    "Point near the edge to "+(s.tool==="erase"?"erase":"sample")+" · Choose North or West in Layers to target one side":
+    "Targeting the "+edgeName(s.edgeMode)+" edge · Choose Auto in Layers to use the pointer"
+  if(!pointerOnly&&s.tool==="select")$("#hint").textContent="Drag to copy or erase "+(s.edgeMode==="auto"?"both edges":"only the "+edgeName(s.edgeMode)+" edge")
+  if(!pointerOnly&&side)$("#hint").textContent="Paints "+edgeName(side)+(side==="NW"?" edges":" edge")+" · I to sample · E to erase"
+  if(!s.cursor||s.hidden.has(s.layer)||(!editing&&!side))return
+  const [x,y]=s.cursor,z=s.floor
+  if(!s.world.inside(x,y))return
+  let target=side
+  if(editing){
+    const hit=readEdge(s.world,x,y,z,s.layer,catalog,s.edgeMode,s.near,s.hidden)
+    target=hit?.side
+  }
+  if(target)s.edgePreview={x,y,z,side:target}
+}
+function paintSquare(x,y,id,biome,blocked){
+  if(directional(s.layer))setEdge(s.world,x,y,s.floor,s.layer,id,catalog,blocked)
+  else s.world.set(active(),x,y,id,biome)
+}
+function paintBox(area,erase=false){
+  if(!directional(s.layer))return s.world.paint(active(),area,erase?null:s.tile,erase?undefined:s.sampleBiome)
+  const box=s.world.clipped(area)
+  if(box[2]*box[3]>131072)throw Error("Work in smaller sections of up to 131,072 squares.")
+  const blocked=blockedLayers()
+  for(const [x,y] of points(box)){
+    if(!erase)setEdge(s.world,x,y,s.floor,s.layer,s.tile,catalog,blocked)
+    else if(drag?.tool==="erase"){
+      // A stroke revisits its last square and overlapping brush footprints.
+      // Never let a second visit erase the side the first visit preserved.
+      const pos=x+1024*y
+      if(drag.erased.has(pos))continue
+      drag.erased.add(pos)
+      eraseEdge(s.world,x,y,s.floor,s.layer,catalog,s.edgeMode,drag.near,blocked)
+    }else eraseAreaEdges(s.world,x,y,s.floor,s.layer,catalog,s.edgeMode,blocked)
+  }
+}
+function fillAt(x,y){
+  const side=directional(s.layer)&&edgeOf(s.tile,catalog),blocked=blockedLayers()
+  const edit=side?{
+    read:(a,b)=>readEdge(s.world,a,b,s.floor,s.layer,catalog,side)?.id??null,
+    write:(a,b)=>paintSquare(a,b,s.tile,undefined,blocked)
+  }:undefined
+  s.world.fill(active(),x,y,s.tile,s.selection,s.sampleBiome,edit)
+}
 function transaction(label,fn){
   s.world.begin(label)
   try{fn();s.world.commit()}catch(err){s.world.cancel();view.dirty();fail(err)}
@@ -596,6 +668,11 @@ actions.copy=()=>{
   if(w*h>131072)throw Error("Copy a smaller area.")
   const tiles=[]
   for(const [x,y] of points(s.selection)){
+    if(directional(s.layer)){
+      for(const row of areaEdges(s.world,x,y,s.floor,s.layer,catalog,s.edgeMode))
+        if(!s.hidden.has(row.slot))tiles.push([x-a,y-b,row.id])
+      continue
+    }
     const t=s.world.tile(active(),x,y)
     if(t)tiles.push([x-a,y-b,t,s.world.treeBiome(active(),x,y)])
   }
@@ -609,7 +686,7 @@ actions.delete=()=>{
   if(s.tool==="forest")return notice("Choose Erase and apply the forest brush to remove only foliage.")
   if(!s.selection)throw Error("Select an area first with V.")
   canPaint()
-  transaction("Erase area",()=>s.world.paint(active(),s.selection,null))
+  transaction("Erase area",()=>paintBox(s.selection,true))
 }
 actions.cutTiles=()=>{
   if(["forest","inspect"].includes(s.tool))return notice("Switch to a tile tool to cut the current layer.")
@@ -628,7 +705,6 @@ actions.paste=()=>{
   refresh()
 }
 const local=(e,el=canvas)=>{const r=el.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
-const cell=e=>view.unproject(...local(e)).map(Math.floor)
 function road(a,b){
   const [x,y]=a,[u,v]=b,w=s.roadSize,o=Math.floor(w/2)
   return s.world.clipped(Math.abs(u-x)>=Math.abs(v-y)?
@@ -637,7 +713,7 @@ function road(a,b){
 function stroke(a,b){
   const n=s.size,o=Math.floor(n/2)
   const erase=drag.tool==="erase"
-  for(const [x,y] of line(a,b))s.world.paint(active(),[x-o,y-o,n,n],erase?null:s.tile,erase?undefined:s.sampleBiome)
+  for(const [x,y] of line(a,b))paintBox([x-o,y-o,n,n],erase)
 }
 function cancelDrag(){
   if(drag?.tool==="forest")forest.cancel()
@@ -648,7 +724,8 @@ canvas.oncontextmenu=e=>e.preventDefault()
 canvas.onpointerdown=e=>{
   if(!view||drag||e.button>2)return
   e.preventDefault();canvas.focus({preventScroll:true})
-  const p=cell(e),[x,y]=p,world=s.world
+  const pos=view.unproject(...local(e)),p=pos.map(Math.floor),[x,y]=p,world=s.world
+  s.near=pos[0]-x<pos[1]-y?"W":"N"
   const tool=e.button||space?"pan":e.altKey?"pick":s.paste?"paste":s.tool
   if(tool!=="pan"&&!world.inside(x,y)){
     if(tool==="zones")zones.clear()
@@ -657,11 +734,17 @@ canvas.onpointerdown=e=>{
   try{
     if(tool==="pick"){
       if(!e.altKey&&s.hidden.has(s.layer))return notice(layerName(s.layer)+" is hidden. Show it to sample a tile.")
+      if(!e.altKey&&directional(s.layer)){
+        const hit=readEdge(world,x,y,s.floor,s.layer,catalog,s.edgeMode,s.near,s.hidden)
+        if(!hit)return notice("No "+(s.edgeMode==="auto"?"":edgeName(s.edgeMode)+" ")+layerName(s.layer)+" tile here.")
+        return choose(hit.id,s.layer,[x,y])
+      }
       const layers=e.altKey?world.layersAt(x,y,s.floor).slice().reverse():[s.layer]
       for(const l of layers){
         if(s.hidden.has(l))continue
         const id=world.tile(s.floor+"_"+l,x,y)
-        if(id)return choose(id,l,[x,y])
+        const family=tileFamily(id,catalog)
+        if(id&&!s.hidden.has(family))return choose(id,e.altKey&&family?family:l,[x,y])
       }
       return notice(e.altKey?"No visible tile on this floor.":"No tile on "+layerName(s.layer)+" here.")
     }
@@ -670,15 +753,22 @@ canvas.onpointerdown=e=>{
     if(tool==="spawn")return transaction("Spawn",()=>world.assign("spawn",[x,y,s.floor]))
     if(tool==="road"&&s.floor)throw Error("Roads belong on floor 0.")
     if(!["select","pan","room","forest"].includes(tool))canPaint(tool==="road"?"Floor":s.layer)
-    if(tool==="fill")return transaction("Fill",()=>world.fill(active(),x,y,s.tile,s.selection,s.sampleBiome))
+    if(tool==="fill")return transaction("Fill",()=>fillAt(x,y))
     if(tool==="paste"){
       const {w,h,tiles}=s.paste
       if(!world.inside(x+w-1,y+h-1))throw Error("The pasted area extends beyond the map.")
-      transaction("Paste",()=>{for(const [i,j,id,biome] of tiles)world.set(active(),x+i,y+j,id,biome)})
+      const blocked=blockedLayers()
+      transaction("Paste",()=>{for(const [i,j,id,biome] of tiles)paintSquare(x+i,y+j,id,biome,blocked)})
       s.selection=[x,y,w,h];setTool("select");refresh();return
     }
     canvas.setPointerCapture(e.pointerId)
     drag={id:e.pointerId,start:p,tool,origin:view.unproject(...local(e))}
+    if(tool==="erase"&&directional(s.layer)){
+      drag.erased=new Set()
+      // Crossing a tile boundary briefly puts the pointer against the
+      // perpendicular edge. Keep the starting side for joined corners.
+      drag.near=s.near
+    }
     if(tool==="pan")canvas.classList.add("panning")
     else if(tool==="forest"){
       world.begin("Forest brush")
@@ -689,7 +779,9 @@ canvas.onpointerdown=e=>{
 }
 function move(e){
   if(!view||drag&&drag.id!==e.pointerId)return
-  let p=cell(e)
+  const pos=view.unproject(...local(e)),lastNear=s.near
+  let p=pos.map(Math.floor)
+  s.near=pos[0]-p[0]<pos[1]-p[1]?"W":"N"
   if(drag){
     const {start,last,tool,origin}=drag
     p=[clamp(p[0],0,s.world.width-1),clamp(p[1],0,s.world.height-1)]
@@ -698,7 +790,10 @@ function move(e){
       view.center(view.x+origin[0]-cur[0],view.y+origin[1]-cur[1]);s.cursor=null;return
     }
     if(last&&last[0]===p[0]&&last[1]===p[1])return
-    if(tool==="brush"||tool==="erase"){stroke(last||p,p);view.dirty()}
+    if(tool==="brush"||tool==="erase"){
+      try{stroke(last||p,p)}catch(error){cancelDrag();fail(error);return}
+      view.dirty()
+    }
     if(tool==="forest"){
       try{forest.move(last,p)}catch(error){cancelDrag();fail(error);return}
     }
@@ -706,8 +801,9 @@ function move(e){
     if(["room","select","rect"].includes(tool))s.preview=rect(start,p)
     if(tool==="road")s.preview=road(start,p)
     drag.last=p
-  }else if(p[0]===s.cursor?.[0]&&p[1]===s.cursor[1])return
-  s.cursor=p;view.dirtyPreview()
+  }else if(p[0]===s.cursor?.[0]&&p[1]===s.cursor[1]&&
+           (lastNear===s.near||!directional(s.layer)||!["pick","erase"].includes(s.tool)))return
+  s.cursor=p;updateEdge(true);view.dirtyPreview()
 }
 canvas.onpointermove=move
 canvas.onpointerup=e=>{
@@ -719,8 +815,11 @@ canvas.onpointerup=e=>{
   if(tool==="select"){s.selection=box;refresh()}
   else if(tool==="forest"){world.commit();forest.finish()}
   else if(tool!=="pan")transaction(tools[tool][1],()=>{
-    if(tool==="rect")world.paint(active(),box,s.tile,s.sampleBiome)
-    if(tool==="line")for(const [x,y] of line(start,last))world.set(active(),x,y,s.tile,s.sampleBiome)
+    if(tool==="rect")paintBox(box)
+    if(tool==="line"){
+      const blocked=blockedLayers()
+      for(const [x,y] of line(start,last))paintSquare(x,y,s.tile,s.sampleBiome,blocked)
+    }
     if(tool==="road"){
       world.paint("0_Floor",box,"blends_street_01_80")
       world.assign("roads",[...world.doc.roads,box])
@@ -896,7 +995,7 @@ actions.help=()=>modal("Controls",credit+'<div class="list">'+Object.values(tool
   prop("Delete zone or rectangle","Delete")+
   prop("Whole room or connected heat","Shift + Delete")+
   prop("Grid / cutaway","G / C")+prop("Cancel / deselect","Esc")+prop("Save / undo / redo","Ctrl + S / Z / Y")+
-  '</div><p>Choose a layer, press I and click to sample it. Alt + click picks the top visible tile and switches to its layer. Copy and erase affect only the active layer. Use a selection to limit bucket fills.</p>',btn("close","Done",null,"primary"))
+  '</div><p>Choose a layer, press I and click to sample it. Alt + click picks the top visible tile and switches to its layer. At a corner, aim near an edge to sample or erase it. Choose North or West in Layers to target one side even in an area selection. Auto copies and deletes both sides of a selection.</p>',btn("close","Done",null,"primary"))
 async function run(action,el){
   menu.hidden=true
   if(!view||drag)return
@@ -974,7 +1073,7 @@ async function start(){
   const context={s,view,tex,catalog,actions,modal,notice,refresh,transaction,setTool,btn,escape,prop,api,fail,
     go,option,field,number,openDoc,replaceFrom,save}
   installStorage({...context,download},prefs)
-  installBuildings(context)
+  installBuildings({...context,sets})
   installRooms({...context,ico})
   zones=installZoneTool({...context,canvas})
   forest=installForest({...context,canvas,zones,ico,ensureTrees})

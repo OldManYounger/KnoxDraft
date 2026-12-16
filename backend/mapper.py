@@ -215,7 +215,7 @@ class Handler(BaseHTTPRequestHandler):
                         "/vehicle_editor.js","/vehicles.css","/zone_editor.css","/zone_list.js","/basement_editor.js",
                         "/forest.js","/foliage.js","/forest_panel.js","/forest.css","/tree_preview.js",
                         "/loot.js","/loot_rules.js","/loot.css","/tile_sets.js","/matches.js","/matches.css",
-                        "/session.js","/storage.js","/storage.css"}:
+                        "/session.js","/storage.js","/storage.css","/edges.js"}:
                 return self.reply((ROOT/"frontend"/path[1:]).read_bytes(),
                                   {".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml"}[Path(path).suffix])
         if self.command == "GET" and path.startswith("/art/"):

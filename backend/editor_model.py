@@ -13,8 +13,10 @@ import threading
 from alder import Scene, GRASS, ROAD, rectangle
 from mapper_config import ROOT
 
-LAYERS = ("Floor","FloorOverlay","Walls","Frames","Doors","Windows","Furniture",
-          "Furniture2","Vegetation","Roof")
+# Both edges share one square. Keep each secondary slot next to the first
+# so both walls precede their frames, doors and glass in exported tile stacks.
+LAYERS = ("Floor","FloorOverlay","Walls","Walls2","Frames","Frames2",
+          "Doors","Doors2","Windows","Windows2","Furniture","Furniture2","Vegetation","Roof")
 MAX_BYTES = 64 * 1024 * 1024
 FOREST_BIOMES = frozenset((96,153,179,192,204,217,230,243,255))
 TREE_MARKERS = frozenset(("jumbo_tree_01_0", *(f"vegetation_trees_01_{n}" for n in range(8,12))))

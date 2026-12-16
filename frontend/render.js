@@ -2,6 +2,7 @@
 import {clamp,line} from "./model.js"
 import {Overview,color} from "./overview.js"
 import {westEdge} from "./doors.js"
+import {directional,edgeOf,familyOf,tileFamily} from "./edges.js"
 
 const mint="#6ef6cf"
 
@@ -136,12 +137,13 @@ export class Viewport {
       return
     }
     const n=f.index
-    if(!this.iso&&["Walls","Doors","Frames","Windows"].includes(kind)){
-      const vertical=westEdge(f.props,n)
+    if(!this.iso&&directional(kind)){
+      const side=edgeOf(id,this.tex.catalog)||(westEdge(f.props,n)?"W":"N")
       ctx.globalAlpha=alpha
       ctx.fillStyle=color(id,kind)
       const t=Math.max(3,size*.14)
-      ctx.fillRect(u-size/2,v-size/2,vertical?t:size,vertical?size:t)
+      if(side!=="W")ctx.fillRect(u-size/2,v-size/2,size,t)
+      if(side!=="N")ctx.fillRect(u-size/2,v-size/2,t,size)
       ctx.globalAlpha=1
       return
     }
@@ -198,7 +200,8 @@ export class Viewport {
     const [x0,y0,x1,y1]=this.bounds(z)
     const data=this.world.doc
     const s=this.s
-    const allowed=this.world.layers.filter(l=>!s.hidden.has(l))
+    const shown=l=>!s.hidden.has(l)&&!s.hidden.has(familyOf(l))
+    const allowed=this.world.layers.filter(shown)
     // An isometric viewport is a diamond in world space. Reject the corners
     // before sorting stacks or looking up art. Keep the same padding as drawSprite.
     const size=this.scale
@@ -228,22 +231,34 @@ export class Viewport {
       for(const key in p.stack)if(key!==ground&&key.startsWith(prefix))return true
       return false
     }).sort((a,b)=>(a.x+a.y-b.x-b.y)||a.x-b.x)
+    const draw=(x,y,kind,id)=>{
+      if(!id)return
+      // Older maps keep edges in their original slots, including furniture,
+      // overflow stacks and the first ground slot of a stair opening.
+      const family=tileFamily(id,this.tex?.catalog)
+      if(family&&s.hidden.has(family))return
+      if(family)kind=family
+      else if(kind.startsWith("Stack")&&/^(blends_|floors_|overlay_grime_floor)/.test(id))kind="FloorOverlay"
+      let alpha=1
+      if(this.cut&&this.iso&&directional(kind)){
+        // At a junction, only fade the edge that faces the viewer. Corner
+        // caps can also sit at the far endpoint of the wall run.
+        const side=edgeOf(id,this.tex.catalog),cap=side==="N"||side==="W"?0:1
+        if(data.rooms.some(r=>r.z===z&&(
+          (side!=="N"&&x===r.x+r.w&&y>=r.y&&y<r.y+r.h+cap)||
+          (side!=="W"&&y===r.y+r.h&&x>=r.x&&x<r.x+r.w+cap))))alpha=.28
+      }
+      this.drawSprite(ctx,id,x,y,z,kind,alpha)
+    }
     if(!z&&!s.hidden.has("Floor")){
       if(!data.voids)this.area(ctx,[0,0,this.world.width,this.world.height],null,color(data.ground,"Floor"),[],0)
       for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-        if(onScreen(x,y))this.drawSprite(ctx,this.world.tile("0_Floor",x,y),x,y,z,"Floor")
+        if(onScreen(x,y))draw(x,y,"Floor",this.world.tile("0_Floor",x,y))
       }
     }
     const ids=allowed.filter(l=>l==="FloorOverlay"||(z&&l==="Floor")).map(l=>[l,prefix+l])
-    const draw=(entry,kind,id)=>{
-      let alpha=1
-      if(this.cut&&this.iso&&["Walls","Frames","Windows","Doors"].includes(kind)&&
-        data.rooms.some(r=>r.z===z&&((entry.x===r.x+r.w&&entry.y>=r.y&&entry.y<=r.y+r.h)||
-          (entry.y===r.y+r.h&&entry.x>=r.x&&entry.x<=r.x+r.w))))alpha=.28
-      this.drawSprite(ctx,id,entry.x,entry.y,z,kind,alpha)
-    }
     for(const item of entries)for(const [l,k] of ids){
-      if(item.stack[k])draw(item,l,item.stack[k])
+      if(item.stack[k])draw(item.x,item.y,l,item.stack[k])
     }
     if(this.grid && this.scale>=12 && z===s.floor)this.lines(ctx,1,"#18272250")
     const orders=new Map()
@@ -251,12 +266,12 @@ export class Viewport {
       const order=data.vanilla?this.world.layersAt(item.x,item.y,z):allowed
       let keys=orders.get(order)
       if(!keys){
-        keys=order.filter(l=>l!=="Floor"&&l!=="FloorOverlay"&&!s.hidden.has(l)).map(l=>[l,prefix+l])
+        keys=order.filter(l=>l!=="Floor"&&l!=="FloorOverlay"&&shown(l)).map(l=>[familyOf(l),prefix+l])
         orders.set(order,keys)
       }
       for(const [l,k] of keys){
         const id=item.stack[k]
-        if(id)draw(item,l.startsWith("Stack")&&/^(blends_|floors_|overlay_grime_floor)/.test(id)?"FloorOverlay":l,id)
+        if(id)draw(item.x,item.y,l,id)
       }
     }
   }
@@ -273,7 +288,7 @@ export class Viewport {
   }
   overview(){
     const first=this.separate?this.s.floor:Math.min(0,this.s.floor)
-    return this.map.update(this.world,first,this.s.floor,this.s.hidden,this.trees)
+    return this.map.update(this.world,first,this.s.floor,this.s.hidden,this.trees,this.tex.catalog)
   }
   minimap(){
     const world=this.world,dpr=window.devicePixelRatio||1
@@ -423,6 +438,21 @@ export class Viewport {
     this.pin(c)
     if(s.selection)this.area(c,s.selection,"#fff","#50dec939",[5,3])
   }
+  drawEdge(ctx,x,y,z,side,stroke){
+    ctx.save()
+    ctx.beginPath()
+    const origin=this.project(x,y,z)
+    if(side!=="W"){ctx.moveTo(...origin);ctx.lineTo(...this.project(x+1,y,z))}
+    if(side!=="N"){ctx.moveTo(...origin);ctx.lineTo(...this.project(x,y+1,z))}
+    ctx.lineCap="round"
+    ctx.lineWidth=clamp(this.scale*.07,2,5)+2
+    ctx.strokeStyle="#08171fd9"
+    ctx.stroke()
+    ctx.lineWidth-=2
+    ctx.strokeStyle=stroke
+    ctx.stroke()
+    ctx.restore()
+  }
   drawPreview(c){
     const s=this.s,lod=this.scale<9
     if(s.tool==="inspect"&&!s.paste)return this.lootHover?.(c)
@@ -440,6 +470,9 @@ export class Viewport {
       if(s.paste&&!lod&&s.paste.tiles.length<4000){
         for(const [a,b,id,biome] of s.paste.tiles)this.drawSprite(c,id,x+a,y+b,s.floor,s.layer,.7,biome)
       }
+      const edge=s.edgePreview
+      if(!s.paste&&edge&&edge.x===x&&edge.y===y&&edge.z===s.floor)
+        this.drawEdge(c,x,y,s.floor,edge.side,s.tool==="erase"?"#ff878e":mint)
     }
   }
 }

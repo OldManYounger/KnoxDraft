@@ -346,7 +346,7 @@ class Storage:
                     rows[kind]["ticket"] = token
                     self.reviews[token] = (kind, _summary(candidates), time.monotonic()+300)
             return {"categories":rows, "days":RETENTION//86400,
-                    "diagnostics":{"application":"KnoxDraft 0.6","platform":sys.platform,
+                    "diagnostics":{"application":"KnoxDraft 0.7","platform":sys.platform,
                                    "python":".".join(map(str,sys.version_info[:3]))}}
 
     def action(self, data):

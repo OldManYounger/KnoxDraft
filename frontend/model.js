@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Editable positions are relative to the whole project, never to the viewport.
-export const LAYERS = ["Floor","FloorOverlay","Walls","Frames","Doors","Windows","Furniture","Furniture2","Vegetation","Roof"]
+export const LAYERS = ["Floor","FloorOverlay","Walls","Walls2","Frames","Frames2","Doors","Doors2","Windows","Windows2","Furniture","Furniture2","Vegetation","Roof"]
 export const key = (x,y) => x + "," + y
 export const clamp = (v,a,b) => Math.min(b,Math.max(a,v))
 export const layerName = l => l.replace("FloorOverlay","Floor detail").replace("Furniture2","Furniture 2")
@@ -47,11 +47,20 @@ export class World {
   }
   layersAt(x,y,z){
     const v=this.doc.vanilla
-    const pattern=v?.patterns[v.order[z+":"+key(x,y)]]
+    const pattern=v?.patterns?.[v.order?.[z+":"+key(x,y)]]
     if(!Array.isArray(pattern))return this.layers
     // Imported patterns repeat across thousands of squares and are immutable.
     if(!this.orders.has(pattern)){
-      this.orders.set(pattern,[...pattern,...this.layers.filter(l=>!pattern.includes(l))])
+      // Keep native slots in order. New layers must agree with the exporter,
+      // e.g. a second wall belongs before the original frame and door.
+      const order=[...pattern]
+      for(const l of this.layers)if(!pattern.includes(l)){
+        const rank=this.layers.indexOf(l)
+        const at=order.findIndex(slot=>this.layers.indexOf(slot)>rank)
+        if(at<0)order.push(l)
+        else order.splice(at,0,l)
+      }
+      this.orders.set(pattern,order)
     }
     return this.orders.get(pattern)
   }
@@ -103,6 +112,13 @@ export class World {
     return layer==="0_Vegetation"?this.doc.proceduralTrees?.[key(x,y)]:undefined
   }
   raw(layer,x,y,id,biome) {
+    if(id&&!this.doc.layers[layer]){
+      const suffix=layer.split("_")[1]
+      if(suffix.startsWith("Stack")&&!this.layers.includes(suffix)){
+        this.layers=[...LAYERS,...[...this.layers.slice(LAYERS.length),suffix].sort()]
+        this.orders=new WeakMap()
+      }
+    }
     const dict=this.doc.layers[layer]??={}, p=key(x,y), prev=dict[p]
     if(layer==="0_Vegetation"){
       const before=this.doc.proceduralTrees?.[p]
@@ -194,9 +210,10 @@ export class World {
     if(box[2]*box[3]>131072)throw Error("Work in smaller sections of up to 131,072 squares.")
     for(const [x,y] of points(box))this.set(layer,x,y,id,biome)
   }
-  fill(layer,x,y,id,limit,biome) {
+  fill(layer,x,y,id,limit,biome,edit) {
     if(!this.inside(x,y))return
-    const target=this.tile(layer,x,y)
+    const read=edit?.read??((a,b)=>this.tile(layer,a,b))
+    const target=read(x,y)
     const originalBiome=this.treeBiome(layer,x,y)
     if(target===id&&originalBiome===biome)return
     const todo=[x+1024*y],visited=new Set()
@@ -205,10 +222,11 @@ export class World {
       if(visited.has(n))continue
       visited.add(n)
       const a=n%1024,b=n>>10
-      if(!this.inside(a,b)||limit&&!inRect(a,b,limit)||this.tile(layer,a,b)!==target)continue
+      if(!this.inside(a,b)||limit&&!inRect(a,b,limit)||read(a,b)!==target)continue
       if(this.treeBiome(layer,a,b)!==originalBiome)continue
       if(this.tx.tiles.size>=131072)throw Error("Fill is too large. Select a smaller area first.")
-      this.set(layer,a,b,id,biome)
+      if(edit)edit.write(a,b)
+      else this.set(layer,a,b,id,biome)
       if(a>0)todo.push(n-1)
       if(a+1<this.width)todo.push(n+1)
       if(b>0)todo.push(n-1024)

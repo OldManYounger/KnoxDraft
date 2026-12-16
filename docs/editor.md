@@ -39,6 +39,8 @@ For the Windows app, use the [desktop launcher](desktop.md). Both launchers shar
 
 Choosing a library tile suggests a layer. Select a different layer to override it. To copy the floor beneath a table, select **Floor**, press **I** and click the table's square. You can sample a locked layer while it's visible. The eye and lock controls prevent painting hidden or locked layers.
 
+You can paint a north doorway and a west wall on the same square. In **Layers**, use **Auto** to sample or erase the highlighted edge, or choose **North** or **West** to limit the operation to one side. For a rectangular selection, **Auto** includes both edges. See [working on a corner](buildings.md#work-on-a-corner).
+
 Resize either panel by dragging its inner edge. On a narrow window use the toolbar's panel buttons. The top-down view simplifies doors and walls. Isometric art, cutaways and the low-zoom overview are editing aids. Check movement and actual appearance in game.
 
 Press **Z** and click a room to edit or remove it directly. **Edit → Map objects** also provides a searchable list of rooms, roads and parking zones. In [vanilla copies](vanilla.md#change-rooms-and-buildings), use the **Building** selector on an added room to join it to an existing structure. Changing boundaries leaves painted tiles in place. Erasing asphalt retains the road zone. Roads can span cells. Keep new rooms and buildings inside one cell.
