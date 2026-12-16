@@ -2,6 +2,34 @@
 
 <!-- Keep the newest version first. Start each release with upgrade steps for existing Git and ZIP installations. -->
 
+## 0.6 to 0.7 · [2026-12-16](https://github.com/OldManYounger/KnoxDraft/commit/31c2df4)
+
+### How to update
+
+1. Save your work and close KnoxDraft. Back up the `projects` folder in your working folder, including `projects/preferences` for your prefabs and personal library.
+2. **Git users** can run `git pull --ff-only` on `main` in the KnoxDraft folder. **ZIP users** should extract the [latest ZIP](https://github.com/OldManYounger/KnoxDraft/archive/refs/heads/main.zip) into a new writable folder. Keep the old folder if it contains your tools or projects.
+3. Run **Launch KnoxDraft Desktop.cmd** or **Launch KnoxDraft.cmd** from the updated folder once to rebuild the launcher. If setup opens, select your existing dependencies folder and the working folder **containing** `projects`. Update any shortcuts that point to the old installation.
+4. If you're upgrading from 0.4 or earlier, open each mode you previously used with your original working folder and browser profile to [bring over your library](docs/desktop.md#upgrading-a-personal-library).
+
+**Sharing projects and prefabs** — You can open existing work in 0.7. Anyone editing a project or prefab that uses the new layers for both edges of a square needs KnoxDraft 0.7 or later. Previously exported mods keep working without a rebuild.
+
+### Walls, doors and windows at corners
+
+- Place a north doorway and a west wall on the same square in either order. Each side can have its own finish, frame, door or window. The sprite determines which side you paint.
+- Editing one side of a combined corner keeps the matching straight wall on the other side. Fixed incorrect finish matches on some house and bathroom corners. Special corners without matching straight pieces still work as single tiles.
+- Select a square with **V**, then open **Buildings → Wall openings** to change one side to a door, window or solid wall. KnoxDraft updates the fixtures on that side together. Use the tile library for double doors and designs without a matching opening.
+
+### Selecting and editing an edge
+
+- Select **Walls**, **Frames**, **Doors** or **Windows** in Layers. With **Auto**, press **I** to sample or **E** to erase, then point near the side you want. A line highlights the target in both isometric and top-down views. **Alt + click** still samples the top visible tile.
+- Choose **North** or **West** to target one side when sampling, erasing, copying, cutting or deleting. For rectangular selections, **Auto** includes both sides. Brushes, lines, rectangles, fills and pasted pieces preserve the perpendicular edge. See [working on a corner](docs/buildings.md#work-on-a-corner).
+- Updated cutaways, the minimap, layer visibility and locks, room checks and prefab placement to handle both edges. Imported walls remain editable even when the original map stores trim, frames and openings on separate numbered layers.
+
+### Saving, exporting and testing
+
+- Both edges survive save and reopen, prefabs, editable ZIP, TMX and TBX exchange, and local and Workshop mod exports. The Windows launcher and local diagnostics now report 0.7.
+- Tested a Rosewood corner in cell 32,46 and confirmed the original trim, frame, door and game files stayed intact. In Project Zomboid 42.23.0 Solo, the north door opened and closed beside a solid west wall. Separate test squares loaded two perpendicular doors and two perpendicular windows.
+
 ## 0.5 to 0.6 · [2026-12-16](https://github.com/OldManYounger/KnoxDraft/commit/ab2de6d)
 
 ### How to update
