@@ -45,7 +45,9 @@ export function installAuthor(ctx){
     const d=s.world.doc
     modal("Kentucky atlas",'<div class="atlas-grid"><div><canvas id="atlas" aria-label="Vanilla cell picker"></canvas>'+
       '<div class="atlas-status"><small id="hover-cell"></small><small>Wheel to zoom · Right drag to pan</small></div></div>'+
-      '<div class="atlas-controls"><b>Import a copy</b><p>The installed map is read-only. Choose a starting cell and the number of cells to copy.</p>'+
+      '<div class="atlas-controls"><b>Import a copy</b><p>The installed map stays unchanged.</p>'+
+      '<div class="row"><label>Project name (optional)<input id="a-name" maxlength="60" placeholder="Automatic" aria-describedby="a-name-error">'+
+      '<span class="error" id="a-name-error" role="alert" hidden></span></label></div>'+
       '<div class="row">'+number("ax","Cell X",d.origin[0],0,77)+number("ay","Cell Y",d.origin[1],0,62)+'</div>'+
       '<div class="row">'+number("aw","Columns",d.size[0],1,4)+number("ah","Rows",d.size[1],1,4)+'</div>'+
       '<div class="row"><button class="button" id="a-fit">Fit map</button><button class="button" id="a-center">Zoom in</button></div>'+
@@ -58,6 +60,22 @@ export function installAuthor(ctx){
     const set=new Set(index.cells.map(p=>p.join(",")))
     const ids=["ax","ay","aw","ah"].map(i=>$("#"+i))
     const values=()=>ids.map(el=>Number(el.value))
+    const name=$("#a-name"),error=$("#a-name-error"),copy=$("#copy-cells")
+    let validCells=false
+    // Match the saved project name rules in editor_model.check before loading any cells.
+    name.oninput=()=>{
+      const value=name.value.trim()
+      const message=value&&!/^[a-zA-Z0-9][a-zA-Z0-9 '_.,()-]{0,59}$/.test(value)?
+        "Start with a letter or number. Use letters, numbers, spaces or basic punctuation.":
+        value.endsWith(".")?"Remove the period at the end.":
+        /^(con|nul|prn|aux|com[0-9]|lpt[0-9]) *(?:\..*)?$/i.test(value)?"Choose a different name. Windows reserves this one.":""
+      name.setCustomValidity(message)
+      name.setAttribute("aria-invalid",String(!!message))
+      error.textContent=message
+      error.hidden=!message
+      copy.disabled=!validCells||!!message
+    }
+    name.onkeydown=e=>{if(e.key==="Enter"&&!e.isComposing)copy.click()}
     let center=[39,31.5],zoom=1,k,left,top,pan
     const w=c.clientWidth,h=c.clientHeight,r=window.devicePixelRatio||1
     c.width=w*r;c.height=h*r
@@ -99,7 +117,8 @@ export function installAuthor(ctx){
       g.fillStyle=valid?"#44ffdf66":"#ff808044";g.fillRect(a,b,cols,rows)
       g.strokeStyle="#082e27";g.lineWidth=4/k;g.strokeRect(a,b,cols,rows)
       g.strokeStyle=valid?"#83ffdf":"#ff9292";g.lineWidth=2/k;g.strokeRect(a,b,cols,rows);g.restore()
-      $("#copy-cells").disabled=!valid
+      validCells=valid
+      copy.disabled=!valid||!name.validity.valid
       $("#conflicts").innerHTML=!valid?'<p class="error">Choose cells inside the vanilla map.</p>':
         !index.workshopEnabled?'<p>Overlap checks are off. To enable them, select the Workshop folder in Setup KnoxDraft.cmd.</p>':
         mods.size?'<h3 class="warn">Potential conflicts</h3>'+[...mods].map(m=>'<span class="name">'+esc(m)+'</span>').join("")+
@@ -136,9 +155,11 @@ export function installAuthor(ctx){
     $("#a-fit").onclick=()=>{zoom=1;center=[39,31.5];draw()}
     $("#a-center").onclick=()=>{const [x,y,n,m]=values();zoom=8;center=[x+n/2,y+m/2];draw()}
     for(const el of [...ids,$("#a-mods")])el.oninput=draw
-    $("#copy-cells").onclick=()=>{
+    copy.onclick=()=>{
       const [x,y,n,m]=values()
+      const title=name.value.trim()
       replaceFrom(()=>api("vanilla",{origin:[x,y],size:[n,m]}),"Reading vanilla map",project=>{
+        if(title)project.name=title
         openDoc(project,undefined,"Imported")
         notice("Independent copy created · Source files are read-only")
       })

@@ -4,6 +4,7 @@ import assert from "node:assert/strict"
 
 import {World,newWorld} from "../frontend/model.js"
 import {appendRooms,editRoom,removeRoom} from "../frontend/rooms.js"
+import {setRoomLinks} from "../frontend/room_groups.js"
 import {designBuilding,placePlan,capturePlan,checkPlan} from "../frontend/buildings.js"
 
 const rect=(x,y,w=2,h=3)=>({name:"livingroom",x,y,w,h,z:0})
@@ -99,6 +100,87 @@ test("placement into a populated vanilla cell assigns one group per building and
   assert.equal(w.doc.rooms.at(-2).z,-1)
   assert.equal(w.doc.rooms.at(-1).z,0)
   assert.throws(()=>appendRooms(w,w.doc.rooms,[rect(210,12),rect(260,12)]),/one native cell/)
+})
+
+test("native aliases and additions keep their buildings in each independent prefab copy",()=>{
+  const w=world(),d=w.doc
+  d.rooms.push({...rect(16,11),group:"v35_35_1"},{...rect(19,11),group:"building-"+"b".repeat(32)})
+  w.raw("0_Floor",10,11,"floors_interior_tilesandwood_01_45")
+  const capture=()=>capturePlan(w,[10,11,11,6],"House and shed")
+  assert.throws(capture,/building connections/)
+  setRoomLinks(d,{roomOwners:{v35_35_0:"35,35/4",v35_35_1:"35,35/4"}})
+  const p=JSON.parse(JSON.stringify(capture()))
+  assert.deepEqual(p.roomGroups,[1,1,1,1,2])
+  assert.doesNotMatch(JSON.stringify(p),/v35_35_|35,35\/|building-/)
+  for(const target of [w,new World(newWorld("New","ZM_New",[12,34],[1,1],"blends_natural_01_32"))]){
+    const before=structuredClone(target.doc.rooms)
+    place(target,p,50,60)
+    place(target,p,80,60)
+    const saved=structuredClone(target.doc.rooms)
+    const groups=saved.slice(before.length).map(r=>r.group)
+    assert.equal(new Set(groups).size,4)
+    for(const i of [0,5]){
+      assert.ok(groups.slice(i,i+4).every(g=>g===groups[i]))
+      assert.notEqual(groups[i],groups[i+4])
+    }
+    assert.ok(groups.every(g=>/^building-[a-f0-9]{32}$/.test(g)&&!before.some(r=>r.group===g)))
+    target.history();target.history()
+    assert.deepEqual(target.doc.rooms,before)
+    target.history(true);target.history(true)
+    assert.deepEqual(target.doc.rooms,saved)
+  }
+})
+
+test("a prefab may span cells only between separate buildings, checked before replacement",()=>{
+  const w=world(),p=designBuilding({width:8,height:8,split:true})
+  const before=structuredClone(w.doc)
+  assert.throws(()=>place(w,{...p,roomGroups:[1,1]},252,50,true),/one native cell/)
+  assert.deepEqual(w.doc,before)
+  place(w,{...p,roomGroups:[1,2]},252,50,true)
+  assert.notEqual(w.doc.rooms.at(-2).group,w.doc.rooms.at(-1).group)
+})
+
+test("unassigned rooms stay automatic on blank maps and separate by footprint on native maps",()=>{
+  const blank=new World(newWorld("New","ZM_New",[12,34],[1,1],"blends_natural_01_32"))
+  blank.doc.rooms=[rect(0,0),rect(2,0),{...rect(0,0),z:1},rect(4,3)]
+  blank.raw("0_Floor",0,0,"floors_interior_tilesandwood_01_45")
+  const p=capturePlan(blank,[0,0,6,6],"Two buildings")
+  assert.deepEqual(p.roomGroups,[0,0,0,0])
+  place(blank,p,10,10)
+  assert.ok(blank.doc.rooms.every(r=>!r.group))
+  const w=world()
+  place(w,p,80,70)
+  const [a,b,c,d]=w.doc.rooms.slice(-4)
+  assert.ok(a.group&&a.group===b.group&&b.group===c.group)
+  assert.notEqual(a.group,d.group)
+  const mixed={...p,roomGroups:[1,0,1,0]}
+  place(blank,mixed,40,40)
+  const [e,f,g,h]=blank.doc.rooms.slice(-4)
+  assert.ok(e.group&&e.group===g.group&&!f.group&&!h.group)
+  place(w,mixed,180,70)
+  assert.equal(new Set(w.doc.rooms.slice(-4).map(r=>r.group)).size,3)
+})
+
+test("outdoor prefab rooms remain automatic in WorldEd and keep explicit native ownership",()=>{
+  const blank=new World(newWorld("New","ZM_New",[12,34],[1,1],"blends_natural_01_32"))
+  const w=world()
+  const p=designBuilding({split:true})
+  p.roomGroups=[1,1]
+  for(const [x,name] of [[30,"outside"],[50,"emptyoutside"]]){
+    p.rooms[1].name=name
+    place(blank,p,x,30)
+    assert.ok(blank.doc.rooms.at(-2).group)
+    assert.ok(!blank.doc.rooms.at(-1).group)
+    place(w,p,x,30)
+    assert.equal(w.doc.rooms.at(-1).group,w.doc.rooms.at(-2).group)
+  }
+})
+
+test("reject malformed prefab group tables and never reuse raw project IDs",()=>{
+  const p=designBuilding()
+  for(const roomGroups of [null,{},1,[],[1,1],[true],[-1],[2],[0.5],["v35_35_0"]])
+    assert.throws(()=>checkPlan({...p,roomGroups}),/building groups/)
+  assert.deepEqual(checkPlan({...p,rooms:[{...p.rooms[0],group:"v35_35_0"}]}),p)
 })
 
 test("prefab border strips include both walls and every secondary fixture, but omit unrelated furniture",()=>{

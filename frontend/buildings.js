@@ -6,6 +6,7 @@ import {splitTile,suggestLayer} from "./assets.js"
 import {doorTile} from "./doors.js"
 import {edgeLayers,edgeOf,familyOf,setEdge,slots,splitCorner,tileFamily} from "./edges.js"
 import {appendRooms,legacyRoom,portableRoom,roomField,wireRoomField} from "./rooms.js"
+import {hasRoomLinks,nativeToken,prefabGroups} from "./room_groups.js"
 import {forestBiomes,proceduralMarker} from "./foliage.js"
 import {loadPrefabs,savePreference} from "./storage.js"
 
@@ -115,6 +116,10 @@ export function checkPlan(p){
   need(object(p)&&p.version===1&&typeof p.name==="string"&&p.name.trim()&&p.name.length<=60,"Expected a named version 1 prefab.")
   need(integer(p.width,1,128)&&integer(p.height,1,128),"Prefab dimensions must be between 1 and 128.")
   need(object(p.layers)&&object(p.voids)&&Array.isArray(p.rooms)&&p.rooms.length<=512,"Invalid prefab structure.")
+  if("roomGroups" in p){
+    need(Array.isArray(p.roomGroups)&&p.roomGroups.length===p.rooms.length&&
+      p.roomGroups.every(n=>integer(n,0,p.rooms.length)),"Invalid prefab building groups.")
+  }
   const coord=k=>{
     const [x,y]=position(k)
     return k===key(x,y)&&integer(x,0,p.width-1)&&integer(y,0,p.height-1)
@@ -150,12 +155,15 @@ export function capturePlan(world,selection,name,catalog){
   need(selection,"Use Select (V) to mark a building first.")
   const [x,y,w,h]=selection,box={x,y,w,h}
   const rooms=world.doc.rooms.filter(r=>inside(r,box))
+  need(rooms.length<=512,"Select at most 512 room rectangles.")
   // A room selection often stops at the last interior floor tile.
   const east=x+w<world.width&&rooms.some(r=>r.x+r.w===x+w)
   const south=y+h<world.height&&rooms.some(r=>r.y+r.h===y+h)
   const p=emptyPlan(name,w+Number(east),h+Number(south))
   need(p.width<=128&&p.height<=128,"Select a smaller footprint (up to 128 × 128 including exterior walls).")
   p.rooms=rooms.map(r=>({...portableRoom(r),x:r.x-x,y:r.y-y}))
+  const groups=prefabGroups(world.doc,rooms)
+  if(groups)p.roomGroups=groups
   for(const obj of world.visible(x,y,x+p.width-1,y+p.height-1)){
     const outside=obj.x>=x+w||obj.y>=y+h
     const a=obj.x-x,b=obj.y-y
@@ -166,7 +174,7 @@ export function capturePlan(world,selection,name,catalog){
       // or in the ground slot. Carry these edges to a blank project too.
       const native=world.doc.vanilla&&(slot==="Floor"||slot.startsWith("Stack"))
       const family=native?tileFamily(tile,catalog):familyOf(slot)
-      if(outside&&!edgeFamilies.includes(family))continue
+      if(outside&&!edgeFamilies.includes(family)&&!["RoofTrim","RoofGable","RoofEaves"].includes(slot))continue
       if(native&&family){
         const spare=slots(family).find(l=>!obj.stack[z+"_"+l]&&!p.layers[z+"_"+l]?.[key(a,b)])
         if(spare){
@@ -412,7 +420,7 @@ export function placePlan(world,plan,x,y,{replace=false,blocked,spawn=false,cata
     need(!rooms.some(b=>r.z===b.z&&overlap(r,b)),"A room overlaps this building. Move it or replace a fully enclosed room.")
     return true
   })
-  const placed=appendRooms(world,keep,rooms)
+  const placed=appendRooms(world,keep,rooms,p.roomGroups)
   const clear=[]
   for(const obj of world.visible(x,y,x+p.width-1,y+p.height-1)){
     const pos=key(obj.x-x,obj.y-y)
@@ -639,10 +647,10 @@ const templates=[
   designBuilding({name:"Brick house with cellar",width:9,height:8,basements:1,walls:0,roof:"brick"})
 ]
 
-export function installBuildings({s,view,catalog,sets,actions,modal,notice,refresh,transaction,setTool,btn,escape}){
+export function installBuildings({s,view,catalog,sets,actions,modal,notice,refresh,transaction,setTool,btn,escape,api,roomLinks}){
   const $=sel=>document.querySelector(sel)
   const page=(tab,body,footer="")=>{
-    const nav='<nav class="building-tabs">'+[["buildings","Build"],["openings","Wall openings"],["floorOpenings","Floor openings"],["prefabs","Prefabs"],["checkRooms","Check rooms"]]
+    const nav='<nav class="building-tabs">'+[["buildings","Build"],["roofs","Generate roof"],["openings","Wall openings"],["floorOpenings","Floor openings"],["prefabs","Prefabs"],["groupRooms","Group rooms"],["checkRooms","Check rooms"]]
       .map(([k,label])=>btn(k,label,null,k===tab?"on":"")).join("")+"</nav>"
     modal("Buildings",'<div class="building-panel">'+nav+body+"</div>",footer)
   }
@@ -845,7 +853,7 @@ export function installBuildings({s,view,catalog,sets,actions,modal,notice,refre
     const fields='<section>'+select("library","Reusable building",all.map((p,i)=>[i,(i<templates.length?"":"Saved · ")+p.name]),index)+
       '<div class="b-tools">'+button("download","Download")+button("import","Import")+button("remove","Remove")+'</div>'+
       '<input type="file" accept=".json" id="b-file" hidden>'+
-      '<h3>Save selection</h3><p>Capture all painted layers, floor openings and fully enclosed rooms. Saved prefabs stay in this working folder.</p>'+
+      '<h3>Save selection</h3><p>Capture painted layers, floor openings and fully enclosed rooms with their building groups. Saved prefabs stay in this working folder.</p>'+
       '<div class="row"><label>Name<input id="b-name" type="text" maxlength="60" placeholder="My cottage"></label></div>'+
       button("capture","Save selection")+'</section>'
     page("prefabs",'<div class="b-grid">'+fields+display+'</div>'+placement,controls)
@@ -867,11 +875,23 @@ export function installBuildings({s,view,catalog,sets,actions,modal,notice,refre
         error(err)
       }
     }
-    get("capture").onclick=()=>{
+    get("capture").onclick=async e=>{
+      const button=e.currentTarget,{world,selection}=s,{doc,revision}=world
       try{
-        const p=capturePlan(s.world,s.selection,read("name").trim(),catalog)
-        update([...local,p],all.length)
-      }catch(err){error(err)}
+        if(selection&&doc.vanilla&&!hasRoomLinks(doc)){
+          const [x,y,w,h]=selection
+          if(doc.rooms.some(r=>nativeToken(r)&&inside(r,{x,y,w,h}))){
+            button.disabled=true
+            await roomLinks()
+            if(!button.isConnected||!$("#dialog").open||s.world!==world)return
+            need(s.selection===selection&&world.revision===revision,"The selection changed. Save it again.")
+          }
+        }
+        const p=capturePlan(world,selection,read("name").trim(),catalog)
+        await update([...local,p],all.length)
+      }catch(err){
+        if(button.isConnected&&$("#dialog").open)error(err)
+      }finally{button.disabled=false}
     }
     get("download").onclick=()=>{
       const a=document.createElement("a")
@@ -900,15 +920,24 @@ export function installBuildings({s,view,catalog,sets,actions,modal,notice,refre
     }
   }
 
-  actions.checkRooms=()=>{
-    const rooms=s.world.doc.rooms,issues=checkRooms(s.world,catalog)
+  actions.checkRooms=async()=>{
+    const world=s.world,rooms=world.doc.rooms,issues=checkRooms(world,catalog)
+    if(rooms.some(r=>r.group||world.doc.vanilla?.roomVersion===1&&!r.source)){
+      modal("Check rooms",'<p id="b-group-check">Checking room connections…</p>')
+      const token=$("#b-group-check")
+      const warnings=await api("building-warnings",world.doc)
+      if(!token.isConnected||!$("#dialog").open||world!==s.world||rooms!==world.doc.rooms)return
+      issues.unshift(...warnings.map(w=>({...w,name:"Group rooms"})))
+    }
     const summary=rooms.length?rooms.length+" rooms · "+issues.length+" findings":"No room rectangles yet. Place a building or draw a room with M."
     const rows=issues.map(({message,name,pos},i)=>'<button data-b-issue="'+i+'"><span><b>'+escape(name)+'</b> · Floor '+pos[2]+
       '<small>'+escape(message)+'</small></span><small>'+abs(pos[0],pos[1]).join(", ")+'</small></button>').join("")
-    page("checkRooms",'<p>'+summary+'</p><div class="list">'+rows+'</div><small>Checks standard wall edges, openings, floors, stairs, ceilings and overlapping rooms. Custom or imported sprite stacks can need manual review.</small>',
+    page("checkRooms",'<p>'+summary+'</p><div class="list">'+rows+'</div><small>Checks building groups, wall edges, openings, floors, stairs, ceilings and overlapping rooms. Custom or imported sprite stacks can need manual review.</small>',
       btn("objects","Map objects",null,"button")+btn("close","Done",null,"primary"))
     for(const el of document.querySelectorAll("[data-b-issue]"))el.onclick=()=>{
-      const [x,y,z]=issues[+el.dataset.bIssue].pos
+      const issue=issues[+el.dataset.bIssue]
+      if(issue.code==="building-groups")return actions.reviewRooms(issue.indices)
+      const [x,y,z]=issue.pos
       $("#dialog").close()
       view.center(x+.5,y+.5)
       view.scale=clamp(view.scale,40,128)

@@ -2,7 +2,21 @@
 // Run with node --test tests/sprites.test.mjs. No DOM, GPU, or game assets required.
 import {test} from "node:test"
 import assert from "node:assert/strict"
-import {Textures} from "../frontend/assets.js"
+import {Textures,createIndex,picks,suggestLayer} from "../frontend/assets.js"
+
+test("Quick picks keeps only north switches while all eight directions and styles stay searchable",()=>{
+  const sheet="lighting_indoor_01",tiles=[0,1,2,3,4,5,6,7,8]
+  const props=tiles.map(i=>({CustomName:i===8?"Lamp":"Switch",GroupName:i<4?"Light":"The Other Light",lightswitch:""}))
+  const catalog={[sheet]:{tiles,props,category:"Lighting"}}
+  const index=createIndex(catalog)
+  assert.deepEqual(picks.filter(id=>id.startsWith(sheet+"_")),[sheet+"_0",sheet+"_4"])
+  for(const {id,n,label,terms} of index.slice(0,8)){
+    assert.equal(label,"Switch "+(n<4?1:2)+" "+"NWESNWSE"[n])
+    assert.ok(terms.includes("switch")&&terms.includes("light")&&terms.includes(id))
+    assert.equal(suggestLayer(id,catalog),"Furniture")
+  }
+  assert.equal(index[8].label,"Lamp")
+})
 
 function fixture(t) {
   const requests=[], copies=[], loaded=[], catalog={}

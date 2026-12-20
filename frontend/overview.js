@@ -2,7 +2,7 @@
 import {familyOf,tileFamily} from "./edges.js"
 
 // The minimap and distant view share one pixel per project square.
-const layerColors = {Walls:"#744637",Windows:"#95d4d7",Frames:"#cf9462",Doors:"#e9a263",Vegetation:"#356438",Furniture:"#ad7148",Furniture2:"#915b34",Roof:"#674743"}
+const layerColors = {Walls:"#744637",Windows:"#95d4d7",Frames:"#cf9462",Doors:"#e9a263",Vegetation:"#356438",Furniture:"#ad7148",Furniture2:"#915b34",Roof:"#674743",RoofGable:"#986b53",RoofTrim:"#a28271",RoofEaves:"#987766"}
 export function color(id,layer){
   if(layer==="Vegetation"&&id.includes("flower"))return "#ed8db6"
   const fixed=layerColors[familyOf(layer)]
@@ -87,7 +87,7 @@ export class Overview {
       }else if(top&&layer.rank<top.rank)continue
       // Older wall pieces still obey the corresponding eye, including
       // when the source map uses an overflow or furniture slot.
-      const family=tileFamily(stack[name],this.catalog)
+      const family=layer.slot.startsWith("Roof")?null:tileFamily(stack[name],this.catalog)
       if(family&&this.hidden.has(family))continue
       top=layer;kind=family||layer.kind
     }

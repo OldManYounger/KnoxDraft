@@ -37,6 +37,40 @@ async function run(){
   try{
     await page.goto(url)
     await ready()
+    await page.selectOption("#category","Quick picks")
+    const finishes=[
+      [wall,"Brown brick"],["walls_exterior_house_01_5","Red brick"],
+      ["walls_exterior_house_02_1","Gray stone"],["walls_exterior_house_01_33","White siding"],
+      ["walls_interior_house_01_17","Blue-gray"],["walls_interior_house_01_21","Sage green"],
+      ["walls_interior_house_01_37","Tan stripes"],["walls_interior_bathroom_01_1","Bath tile"]
+    ]
+    const quickWalls=page.locator('#tiles [data-id^="walls_"]')
+    assert.deepEqual(await quickWalls.evaluateAll(rows=>rows.map(b=>b.dataset.id).sort()),finishes.map(([id])=>id).sort())
+    await quickWalls.nth(4).evaluate(el=>el.scrollIntoView({block:"center"}))
+    await shot("quick-walls")
+    await choose(wall)
+    await click("#match-toggle")
+    for(const [id,finish] of finishes){
+      await choose(id)
+      await assertTile(id,"Walls")
+      assert.equal(await selected(),finish)
+      assert.equal(await page.locator('#tiles [data-id="'+id+'"] small').textContent(),"North")
+      const roles=await page.locator("#match-grid .match-piece span").allTextContents()
+      for(const role of ["West","Corner","N door","N window"])assert.ok(roles.includes(role),finish+" "+role)
+      await page.keyboard.press("r")
+      await assertTile(id.replace(/\d+$/,slot=>String(Number(slot)-1)),"Walls")
+      assert.equal(await selected(),finish)
+    }
+    for(const start of [0,4]){
+      const prefix="lighting_indoor_01_"
+      await choose(prefix+start)
+      const variants=await page.locator("#match-grid .match-piece").evaluateAll(rows=>rows.map(b=>b.dataset.matchId).sort())
+      assert.deepEqual(variants,[0,1,2,3].map(offset=>prefix+(start+offset)))
+      await page.keyboard.press("r")
+      await assertTile(prefix+(start===0?2:7),"Furniture")
+    }
+    await click("#match-toggle")
+    console.log("PASS Quick picks wall sets, openings, rotation and all matching switch directions")
     await search("brick exterior wall")
     await choose(wall)
     await click("#match-toggle")

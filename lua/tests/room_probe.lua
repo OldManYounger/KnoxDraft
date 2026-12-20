@@ -12,12 +12,21 @@ local function roomChecks(cfg,check,square,guarded)
         return room and room:getBuilding()
     end
     if cfg.designed then
-        local a = expect("first_house",9069,9070,0,"livingroom")
-        local b = expect("second_house",9086,9070,0,"livingroom")
-        local kitchen = expect("joined_kitchen",9089,9070,0,"kitchen")
-        local bedroom = expect("joined_upper_floor",9086,9070,1,"bedroom")
-        check("independent_buildings",a and b and a~=b and b==kitchen and b==bedroom,
-              tostring(b and b:getRooms():size()))
+        -- The rooms browser test places two copies of the same two-storey store.
+        local function store(label,x)
+            local owner = expect(label,x,9070,0,"conveniencestore")
+            local kitchen = expect(label.."_kitchen",x+4,9070,0,"kitchen")
+            local bedroom = expect(label.."_upper",x,9070,1,"kidsbedroom")
+            local bath = expect(label.."_bath",x+4,9070,1,"bathroom")
+            check(label.."_group",owner and owner==kitchen and owner==bedroom and owner==bath
+                  and owner:getRooms():size()==4,tostring(owner and owner:getRooms():size()))
+            return owner
+        end
+        -- Sample two squares east of each west wall. The first column
+        -- beside that wall is the open stairwell on the upper floor.
+        local a = store("first_store",9070)
+        local b = store("second_store",9086)
+        check("independent_buildings",a and b and a~=b,"two prefab buildings")
         local upstairs = getCell():getGridSquare(9086,9070,1)
         check("upper_tiles",upstairs and upstairs:getFloor()~=nil,tostring(upstairs))
         check("deleted_outbuilding",not grid:getRoomAt(8973,9181,0) and not grid:getRoomAt(8970,9181,0),"garage/shed")
@@ -26,7 +35,29 @@ local function roomChecks(cfg,check,square,guarded)
               and extension and extension:getName()=="storage" and extension:getBuilding()==office:getBuilding(),
               office and office:getName())
         local c = grid:getCellData(35,35)
-        check("full_cell_counts",c:getBuildingCount()==3 and c:getRoomCount()==21,c:getRoomCount())
+        -- This fixture has no underground floors. The game can generate a
+        -- basement at the original farmhouse after loading the exported cell.
+        -- Account for actual below-ground rooms, keeping exact authored totals.
+        local found = ArrayList.new()
+        grid:getBuildingsIntersecting(8960,8960,256,256,true,found)
+        local underground,basements = 0,0
+        for i=0,found:size()-1 do
+            local building = found:get(i)
+            if math.floor(building:getX()/256)==35 and math.floor(building:getY()/256)==35 then
+                local count,below = 0,0
+                for _,list in ipairs({building:getRooms(),building:getEmptyOutside()}) do
+                    for j=0,list:size()-1 do
+                        count = count+1
+                        if list:get(j):getZ()<0 then below = below+1 end
+                    end
+                end
+                underground = underground+below
+                if count>0 and below==count then basements = basements+1 end
+            end
+        end
+        local buildings,rooms = c:getBuildingCount(),c:getRoomCount()
+        check("full_cell_counts",buildings-basements==3 and rooms-underground==21,
+              buildings.." buildings, "..rooms.." rooms including "..basements.." basement buildings and "..underground.." underground rooms")
         BuildingRoomsEditor.getInstance():checkBuildingAndRoomIDs()
         return
     end

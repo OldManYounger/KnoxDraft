@@ -8,7 +8,10 @@ import {Textures,createIndex,picks,suggestLayer} from "./assets.js"
 import {Viewport} from "./render.js"
 import {installTransforms} from "./transforms.js"
 import {installBuildings} from "./buildings.js"
-import {installRooms,appendRooms} from "./rooms.js"
+import {installRoofs} from "./roof_editor.js"
+import {installRooms} from "./rooms.js"
+import {autoAppendRoom} from "./room_groups.js"
+import {installRoomGroups} from "./group_editor.js"
 import {roomField,wireRoomField} from "./rooms.js"
 import {installAuthor} from "./author.js"
 import {installLootInspector} from "./loot.js"
@@ -458,6 +461,7 @@ const tools={
 const glyphs={Floor:"Layers",FloorOverlay:"Blend",Walls:"BrickWall",Frames:"PanelsTopLeft",Doors:"DoorClosed",
   Windows:"AppWindow",Furniture:"Sofa",Furniture2:"Boxes",Vegetation:"Sprout",Roof:"House"}
 function setTool(tool){
+  s.selectRoof=false
   if(s.tool==="zones")zones.clear()
   if(s.tool==="forest"&&tool!=="forest")forest.leave()
   s.tool=tool;s.paste=null
@@ -489,7 +493,11 @@ function setTool(tool){
     $("#selection").hidden=true
     zones.enter(options)
   }else if(tool==="room"){
-    options.innerHTML=roomField("room-brush","Room type")+btn("objects","Objects","Settings2")
+    options.innerHTML=roomField("room-brush","Room type")+
+      '<label title="Join the only adjoining building. Turn off for a separate building."><input type="checkbox" id="room-auto"> Auto-join</label>'+
+      btn("groupRooms","Group rooms")+btn("objects","Objects","Settings2")
+    $("#room-auto").checked=s.autoJoin!==false
+    $("#room-auto").onchange=e=>s.autoJoin=e.target.checked
     wireRoomField("room-brush",s.roomTypes,s.room,name=>{s.room=name;canvas.focus()})
   }else if(tool==="inspect"){
     options.innerHTML='<span id="loot-hint">Click a highlighted container</span>'
@@ -586,6 +594,7 @@ actions.down=()=>{s.floor=clamp(s.floor-1,s.world.minZ,s.world.maxZ);refresh()}
 actions.undo=()=>s.world.history()
 actions.redo=()=>s.world.history(true)
 actions.clear=()=>{
+  s.selectRoof=false
   s.selection=null;s.paste=null
   if(s.tool==="zones"){zones.clear();return}
   setTool(s.tool);refresh()
@@ -743,7 +752,7 @@ canvas.onpointerdown=e=>{
       for(const l of layers){
         if(s.hidden.has(l))continue
         const id=world.tile(s.floor+"_"+l,x,y)
-        const family=tileFamily(id,catalog)
+        const family=l.startsWith("Roof")?null:tileFamily(id,catalog)
         if(id&&!s.hidden.has(family))return choose(id,e.altKey&&family?family:l,[x,y])
       }
       return notice(e.altKey?"No visible tile on this floor.":"No tile on "+layerName(s.layer)+" here.")
@@ -812,7 +821,13 @@ canvas.onpointerup=e=>{
   if(!drag)return
   const {start,last,tool}=drag,box=s.preview,world=s.world
   drag=null;s.preview=null;canvas.classList.remove("panning")
-  if(tool==="select"){s.selection=box;refresh()}
+  if(tool==="select"){
+    s.selection=box;refresh()
+    if(s.selectRoof){
+      setTool("select")
+      run("roofs")
+    }
+  }
   else if(tool==="forest"){world.commit();forest.finish()}
   else if(tool!=="pan")transaction(tools[tool][1],()=>{
     if(tool==="rect")paintBox(box)
@@ -826,8 +841,9 @@ canvas.onpointerup=e=>{
     }
     if(tool==="room"){
       const [x,y,w,h]=box
-      world.assign("rooms",appendRooms(world,world.doc.rooms,[{name:s.room,x,y,w,h,z:s.floor}]))
-      if(world.doc.vanilla)notice("Room added · Edit → Map objects to attach it to a building")
+      const result=autoAppendRoom(world,{name:s.room,x,y,w,h,z:s.floor},s.autoJoin!==false)
+      world.assign("rooms",result.rooms)
+      if(result.message)notice(result.message)
     }
   })
   view.dirty()
@@ -856,7 +872,8 @@ for(const mode of ["check","test","export"])actions[mode]=async()=>{
   const needsApproval=mode!=="check"&&!errors&&doc.dependencies?.length
   $("#status").textContent=errors?errors+(errors===1?" error":" errors"):issues.length?issues.length+(issues.length===1?" warning":" warnings"):"Valid"
   const report=issues.length?'<div class="log">'+issues.map((i,n)=>'<div class="'+(i.level==="error"?"error":"warn")+'">'+
-    escape(i.message)+(i.pos?'<button data-jump="'+n+'">Go to tile</button>':'')+'</div>').join("")+'</div>':'<p class="good">All project checks passed.</p>'
+    escape(i.message)+(i.code==="building-groups"?'<button data-group-issue="'+n+'">Group rooms</button>':'')+
+    (i.pos?'<button data-jump="'+n+'">Go to tile</button>':'')+'</div>').join("")+'</div>':'<p class="good">All project checks passed.</p>'
   modal({check:"Project validation",test:"Playtest in Project Zomboid",export:"Export map"}[mode],
     '<p><b>'+escape(doc.name)+'</b> · '+escape(doc.id)+'</p>'+
     (doc.vanilla&&mode==="export"?distributionWarning("map"):"")+
@@ -870,6 +887,7 @@ for(const mode of ["check","test","export"])actions[mode]=async()=>{
     (job?btn("results","Last build",null,"button"):"")+
     (mode==="check"||errors?btn("close","Close",null,"button"):btn("build",mode==="test"?"Build for playtest":"Build mod","Boxes","primary")))
   for(const b of $$("[data-jump]"))b.onclick=()=>go(...issues[b.dataset.jump].pos)
+  for(const b of $$("[data-group-issue]"))b.onclick=()=>actions.reviewRooms(issues[b.dataset.groupIssue].indices)
   if(needsApproval){
     const approval=$("#trust-providers"),build=$('[data-action="build"]')
     build.disabled=true
@@ -976,7 +994,7 @@ actions.launch=async el=>{
 
 const menus={
   Map:[["atlas","Vanilla atlas & conflicts"],["source","Source and changes"],["reference","Reference zones"],null,
-    ["forestTool","Forest brush","W"],["buildings","Building designer…"],["prefabs","Prefab library"],["checkRooms","Check rooms"],["zoneTool","Select zones","Z"],["features","Zones and overlays…"],
+    ["forestTool","Forest brush","W"],["buildings","Building designer…"],["roofs","Generate roof…"],["prefabs","Prefab library"],["checkRooms","Check rooms"],["zoneTool","Select zones","Z"],["features","Zones and overlays…"],
     ["inspectLoot","Inspect container loot","Q"],["loot","Loot preview…"],null,
     ["modsettings","Mod details & dependencies…"],["custom","Add custom tileset…"]],
   File:[["new","New project"],["projects","Open project","Ctrl+O"],["starter","Open Alder Rest"],["atlas","Import vanilla cells…"],["import","Import project or map…"],null,
@@ -1073,9 +1091,12 @@ async function start(){
   const context={s,view,tex,catalog,actions,modal,notice,refresh,transaction,setTool,btn,escape,prop,api,fail,
     go,option,field,number,openDoc,replaceFrom,save}
   installStorage({...context,download},prefs)
-  installBuildings({...context,sets})
-  installRooms({...context,ico})
+  const roomLinks=()=>zones.listData()
+  installBuildings({...context,sets,roomLinks})
+  installRoofs({...context,roomLinks})
   zones=installZoneTool({...context,canvas})
+  installRooms({...context,ico,roomLinks})
+  installRoomGroups({...context,roomLinks})
   forest=installForest({...context,canvas,zones,ico,ensureTrees})
   author=installAuthor({...context,zones})
   loot=installLootInspector({...context,zones})

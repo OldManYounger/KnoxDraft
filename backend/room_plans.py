@@ -99,14 +99,17 @@ def _outside(rect):
     return x < 0 or y < 0 or x+w > 256 or y+h > 256
 
 
-def building_links(origin, size):
+def building_links(origin, size, source_plans=None):
     """Read native building membership and cross-cell protection together."""
     sources, owners = [], {}
     for cx, cy in vanilla.coordinates(origin, size):
-        path = vanilla.SOURCE/f"{cx}_{cy}.lotheader"
-        if not path.is_file():
-            continue
-        native = _header(_Reader(path))
+        if source_plans is not None:
+            native = source_plans[cx, cy].source
+        else:
+            path = vanilla.SOURCE/f"{cx}_{cy}.lotheader"
+            if not path.is_file():
+                continue
+            native = _header(_Reader(path))
         for index,group in enumerate(native.buildings):
             ids = [f"v{cx}_{cy}_{i}" for i in group]
             owners.update(dict.fromkeys(ids,f"{cx},{cy}/{index}"))
@@ -117,6 +120,100 @@ def building_links(origin, size):
 
 def protected_rooms(origin, size):
     return building_links(origin,size)[0]
+
+
+def building_warnings(doc, source_plans=None):
+    """Flag a possible split at a shared edge or on directly stacked floors.
+
+    Return one report per connected footprint. Include editable document
+    indices for the grouping tool, never native room IDs or protected rooms.
+    """
+    rows = doc["rooms"]
+    native = doc.get("vanilla")
+    if native:
+        if native.get("roomVersion") != 1 or all("source" in r for r in rows):
+            return []
+        protected, owners = building_links(doc["origin"], doc["size"], source_plans)
+        protected = set(protected)
+    else:
+        if not any("group" in r for r in rows):
+            return []  # WorldEd groups untouched blank-map rooms automatically.
+        protected, owners = set(), {}
+
+    parent = list(range(len(rows)))
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    # Only index authored rooms. A map full of untouched city blocks must
+    # neither produce original-vs-original warnings nor compare every pair.
+    buckets = defaultdict(list)
+    occupancy = defaultdict(int)
+    membership = {}
+    for i in sorted(range(len(rows)), key=lambda j: "source" in rows[j]):
+        r = rows[i]
+        label = r.get("source") or r.get("group")
+        if label in protected or r["name"].lower() in ("outside", "emptyoutside"):
+            continue
+        if label and label.startswith("v") and label not in owners:
+            continue  # No safe target in the installed building table.
+        x, y, z = r["x"], r["y"], r["z"]
+        right, bottom = x+r["w"], y+r["h"]
+        cell = x//256, y//256
+        if cell != ((right-1)//256, (bottom-1)//256):
+            continue
+        authored = "source" not in r
+        if authored:
+            # Overlapping definitions are invalid for export. Do not build
+            # quadratic candidate lists for malformed imported projects.
+            span = ((1 << r["w"])-1) << x
+            if any(occupancy[z, b] & span for b in range(y, bottom)):
+                continue
+            for b in range(y, bottom):
+                occupancy[z, b] |= span
+        # Imported rooms can point at different sources in the same native
+        # building. An ungrouped addition to a vanilla copy gets its own ID.
+        membership[i] = owners.get(label, label) if label else (i if native else None)
+        candidates = set()
+        for a in range((x-1)//16, right//16+1):
+            for b in range((y-1)//16, bottom//16+1):
+                for level in (z-1, z, z+1):
+                    candidates.update(buckets.get((cell, a, b, level), ()))
+        for j in candidates:
+            other = rows[j]
+            dx = min(right, other["x"]+other["w"]) - max(x, other["x"])
+            dy = min(bottom, other["y"]+other["h"]) - max(y, other["y"])
+            if z == other["z"]:
+                adjacent = (dx == 0 and dy > 0) or (dy == 0 and dx > 0)
+            else:
+                adjacent = dx > 0 and dy > 0
+            if adjacent:
+                parent[root(j)] = root(i)
+        if authored:
+            for a in range(x//16, (right-1)//16+1):
+                for b in range(y//16, (bottom-1)//16+1):
+                    buckets[cell, a, b, z].append(i)
+
+    components = defaultdict(list)
+    for i in membership:
+        components[root(i)].append(i)
+    warnings = []
+    for component in components.values():
+        count = len({membership[i] for i in component})
+        if count <= 1:
+            continue
+        indices = [i for i in component if "source" not in rows[i]]
+        first = rows[indices[0]]
+        x, y, z = first["x"], first["y"], first["z"]
+        wx, wy = x+doc["origin"][0]*256, y+doc["origin"][1]*256
+        message = (f"Adjoining rooms near {wx}, {wy} on floor {z} belong to {count} buildings. "
+                   "Parts of the roof may stay visible indoors. If these rooms share a building, "
+                   "use Buildings → Group rooms.")
+        warnings.append(dict(level="warning", code="building-groups", message=message,
+                             pos=[x, y, z], indices=indices))
+    return warnings
 
 
 def _contains(rects, x, y):

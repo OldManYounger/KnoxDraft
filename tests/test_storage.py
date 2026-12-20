@@ -35,6 +35,19 @@ class StorageFixture(unittest.TestCase):
 
 
 class TestLibrary(StorageFixture):
+    def test_prefab_groups_are_local_labels_in_room_order(self):
+        room = PLAN["rooms"][0]
+        plan = dict(PLAN, rooms=[room, dict(room,z=1), dict(room,x=2), dict(room,x=0)],
+                    roomGroups=[1,1,2,0])
+        self.store.save(dict(key="prefabs",value=[PLAN,plan],version=""))
+        self.assertEqual(Storage(self.root,{}).prefabs()["prefabs"],[PLAN,plan])
+
+    def test_invalid_prefab_groups_cannot_enter_the_library(self):
+        for labels in (None,{},1,[],[1,1],[True],[-1],[2],[0.5],["v35_35_0"]):
+            with self.subTest(labels=labels), self.assertRaisesRegex(ValueError,"building groups"):
+                self.store.save(dict(key="prefabs",value=[dict(PLAN,roomGroups=labels)],version=""))
+        self.assertEqual(self.store.prefabs()["prefabs"],[])
+
     def test_restart_isolated_folder_and_lazy_load(self):
         prefs = self.store.preferences()
         self.assertNotIn("prefabs",prefs)

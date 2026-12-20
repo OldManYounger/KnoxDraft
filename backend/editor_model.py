@@ -16,7 +16,7 @@ from mapper_config import ROOT
 # Both edges share one square. Keep each secondary slot next to the first
 # so both walls precede their frames, doors and glass in exported tile stacks.
 LAYERS = ("Floor","FloorOverlay","Walls","Walls2","Frames","Frames2",
-          "Doors","Doors2","Windows","Windows2","Furniture","Furniture2","Vegetation","Roof")
+          "Doors","Doors2","Windows","Windows2","Furniture","Furniture2","Vegetation","RoofGable","Roof","RoofTrim","RoofEaves")
 MAX_BYTES = 64 * 1024 * 1024
 FOREST_BIOMES = frozenset((96,153,179,192,204,217,230,243,255))
 TREE_MARKERS = frozenset(("jumbo_tree_01_0", *(f"vegetation_trees_01_{n}" for n in range(8,12))))
@@ -171,18 +171,30 @@ def validate(doc, catalog):
         from vanilla import verify_source
         try:
             verify_source(doc)
-            from room_plans import plans
+            from room_plans import building_warnings, plans
             source_plans = plans(doc)
         except (OSError,ValueError) as ex:
             issue("error",str(ex))
         else:
             _warn_heat(doc, source_plans, issue)
+            issues.extend(building_warnings(doc, source_plans))
         allowed=set(native["stats"].get("missing",[]))
         if allowed:
             issue("warning",f"{len(allowed)} native sprites lack matching artwork. Preview substitutes are visual only. Original IDs are preserved.")
         available.update(allowed)
     else:
         _warn_heat(doc, None, issue)
+        if any("group" in r for r in doc["rooms"]):
+            from room_plans import building_warnings
+            issues.extend(building_warnings(doc))
+            groups = {}
+            for r in doc["rooms"]:
+                if "group" not in r:
+                    continue
+                cell = r["x"]//256, r["y"]//256
+                if groups.setdefault(r["group"], cell) != cell:
+                    issue("error", "A building group cannot span multiple cells.", [r["x"],r["y"],r["z"]])
+                    break
     if set(doc)&{"gameplay","dependencies","publication"}:
         from map_features import validate_features
         validate_features(doc,catalog,issue)

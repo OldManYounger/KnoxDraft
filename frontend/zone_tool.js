@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Map-only picking. The tile marquee and its erase operation never own a zone.
 import {inRect} from "./model.js"
+import {setRoomLinks} from "./room_groups.js"
 import {displayedReferences} from "./zone_changes.js"
 import {zoneHits,zoneParts,deleteZone,zoneLabels,referenceContains,lineOffset,referenceFilter,basementStair} from "./zones.js"
 
@@ -55,6 +56,7 @@ export function installZoneTool({s,view,canvas,actions,api,fail,transaction,setT
     request.promise=api("zones",{origin,size,details:true}).then(result=>{
       if(cache!==request)return
       request.data={rows:result.rows,schema:result.zoneSchema,protectedRooms:new Set(result.protectedRooms),roomOwners:result.roomOwners}
+      setRoomLinks(world.doc,request.data)
       biomes=result.biomes
       if(valid()){
         const {x,y}=selection,old=primary()

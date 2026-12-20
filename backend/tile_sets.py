@@ -9,7 +9,7 @@ from object_sets import groups as objects
 
 
 # Display labels for BuildingEd's unnamed B42 house finishes, keyed by the
-# west-facing full wall. The corresponding north wall is in the same record.
+# west-facing full wall. Exterior house IDs omit the common prefix.
 _HOUSE = "walls_exterior_house_"
 _FINISH = {
     "01_0":"Blue-gray brick", "01_4":"Red brick", "01_16":"Brown brick",
@@ -19,6 +19,10 @@ _FINISH = {
     "02_36":"Gold brick", "02_48":"Cream brick", "02_52":"Green brick",
     "02_64":"Rust brick", "02_68":"Pink siding", "02_80":"Green siding",
     "02_84":"Peach brick", "02_96":"Ochre brick",
+    "walls_interior_house_01_16":"Blue-gray",
+    "walls_interior_house_01_20":"Sage green",
+    "walls_interior_house_01_36":"Tan stripes",
+    "walls_interior_bathroom_01_0":"Bath tile",
 }
 # The low sheet has no link to the parent wall. These are verified matches
 # between the west and north textures, not an offset into the full wall sheet.

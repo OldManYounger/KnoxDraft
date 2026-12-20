@@ -57,17 +57,67 @@ async function run(){
     await click("#b-place")
     if(await loc("dialog").isVisible())throw Error(await page.textContent("#problem"))
   }
+  const capture=async name=>{
+    await menu("Map","prefabs")
+    await input("#b-name",name);await click("#b-capture")
+    await page.waitForFunction(name=>document.querySelector("#b-library option:checked")?.textContent==="Saved · "+name||
+      document.querySelector("#problem")?.textContent,name)
+    assert.equal(await loc("#problem").textContent(),"")
+  }
+  const capturePair=async(name,x,y,w,h,labels)=>{
+    await act("iso");await press("f");await act("goto")
+    await input("#gx",8960+x+Math.floor(w/2));await input("#gy",8960+y+Math.floor(h/2))
+    await click('button[form="location"]');await ready();await press("v")
+    await page.mouse.move(...await xy(x,y));await page.mouse.down()
+    await page.mouse.move(...await xy(x+w-1,y+h-1),{steps:5});await page.mouse.up()
+    assert.deepEqual(await page.evaluate(()=>mapper.state.selection),[x,y,w,h])
+    await capture(name)
+    const saved=JSON.parse(fs.readFileSync(file("projects/preferences/prefabs.json"),"utf8")).find(p=>p.name===name)
+    assert.deepEqual(saved.roomGroups,labels)
+    assert.equal(saved.rooms.length,labels.length)
+    assert.ok(saved.rooms.every(r=>!("group" in r)&&!("source" in r)))
+    // Re-import the downloaded file before placement. A stale library entry
+    // must not mask membership lost in either direction of the round trip.
+    const [download]=await Promise.all([page.waitForEvent("download"),click("#b-download")])
+    const filename=file(name+".prefab.json")
+    await download.saveAs(filename)
+    assert.deepEqual(JSON.parse(fs.readFileSync(filename,"utf8")),saved)
+    await click("#b-remove");await click("#b-remove")
+    await page.waitForFunction(name=>![...document.querySelectorAll("#b-library option")]
+      .some(o=>o.textContent==="Saved · "+name),name)
+    const [chooser]=await Promise.all([page.waitForEvent("filechooser"),click("#b-import")])
+    await chooser.setFiles(filename)
+    await page.waitForFunction(name=>document.querySelector("#b-library option:checked")?.textContent==="Saved · "+name,name)
+    await close();await press("Escape")
+  }
+  const placePair=async(name,x,labels)=>{
+    await menu("Map","prefabs")
+    await page.selectOption("#b-library",{label:"Saved · "+name})
+    await place(x)
+    const placed=(await rooms()).slice(-labels.length)
+    const ids=[placed[labels.indexOf(1)].group,placed[labels.indexOf(2)].group]
+    for(const id of ids)assert.match(id,/^building-[0-9a-f]{32}$/)
+    assert.notEqual(ids[0],ids[1])
+    assert.ok(placed.every((r,i)=>!r.source&&r.group===ids[labels[i]-1]))
+    return ids
+  }
   try{
     await page.goto(url);await ready()
     await act("atlas");await loc("#atlas").waitFor()
     await input("#ax",35);await input("#ay",35);await input("#aw",1);await input("#ah",1)
+    await input("#a-name","   ")
     await click("#copy-cells")
     await page.waitForFunction(()=>mapper.state.world.doc.vanilla?.roomVersion===1)
+    assert.match(await loc("#title").textContent(),/^Kentucky 35-35 [a-f0-9]{8}$/)
     const original=await rooms()
     const id=await page.evaluate(()=>mapper.state.world.doc.id)
     assert.equal(original.length,20)
     assert.equal(original[0].source,"v35_35_0")
     assert.equal(original[1].source,original[0].source)
+    // Capture before opening any room controls. The house spans several native
+    // room IDs and two floors. Garage and shed share a second building.
+    const stockLabels=original.map(r=>["garage","shed"].includes(r.name)?2:1)
+    await capturePair("House and outbuilding",10,221,11,24,stockLabels)
     await objects()
     await input("#objects-filter","livingroom")
     assert.equal(await loc("[data-edit-room]").count(),2)
@@ -188,8 +238,7 @@ async function run(){
     console.log("PASS substring filters, keys, focus, brush selection and both building floors")
     assert.match(first[0].group,/^building-[0-9a-f]{32}$/)
     assert.ok(first.every(r=>r.group===first[0].group&&!r.source))
-    await menu("Map","prefabs")
-    await input("#b-name","Stock cell addition");await click("#b-capture")
+    await capture("Stock cell addition")
     const [download]=await Promise.all([page.waitForEvent("download"),click("#b-download")])
     await download.saveAs(file("addition.prefab.json"))
     const plan=JSON.parse(fs.readFileSync(file("addition.prefab.json"),"utf8"))
@@ -201,6 +250,8 @@ async function run(){
     assert.ok(second.every(r=>r.group===second[0].group&&r.group!==first[0].group&&!r.source))
     await act("undo");assert.equal((await rooms()).length,23)
     await act("redo");assert.deepEqual(await rooms(),edited)
+    const pairLabels=[1,1,1,1,2,2,2,2]
+    await capturePair("Two stores",108,108,25,8,pairLabels)
     await act("save")
     await page.waitForFunction(()=>document.querySelector("#saved").textContent==="Saved")
     await page.reload();await ready()
@@ -209,6 +260,21 @@ async function run(){
     assert.deepEqual(await rooms(),edited)
     await objects();await shot("objects");await close()
     console.log("PASS independent prefab group IDs, portable download, save and reload")
+
+    const stockIds=await placePair("House and outbuilding",150,stockLabels)
+    assert.deepEqual((await rooms()).slice(0,edited.length),edited)
+    await act("undo");assert.deepEqual(await rooms(),edited)
+    // Replace the two stores together so the final native export verifies
+    // the library placement instead of the original single-building edits.
+    const pairIds=await placePair("Two stores",108,pairLabels)
+    assert.equal(new Set([...stockIds,...pairIds,first[0].group,second[0].group]).size,6)
+    const replaced=await rooms()
+    assert.deepEqual(replaced,edited.map((r,i)=>i<19?r:{...r,group:pairIds[pairLabels[i-19]-1]}))
+    await act("save")
+    await page.waitForFunction(()=>document.querySelector("#saved").textContent==="Saved")
+    await page.reload();await ready()
+    assert.deepEqual(await rooms(),replaced)
+    console.log("PASS original owners, multi-building download/import, replacement and project reopen")
 
     if(!process.argv.includes("--tools-only")){
       await act("export")

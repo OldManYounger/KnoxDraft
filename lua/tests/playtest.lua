@@ -431,7 +431,14 @@ local function onTick()
         if frame == 30 then
             inspect()
             guarded("heat_settings", heatInspection)
+            if cfg.roofProbe then
+                pcall(function() UIManager.getDebugConsole():setVisible(false) end)
+                pcall(function() ISCharacterInfoWindow.instance:setVisible(false) end)
+            end
             setGameSpeed(1)
+        end
+        if cfg.irvingtonProbe then
+            guarded("irvington",function() irvingtonChecks(cfg,frame,check,log,screenshot) end)
         end
         if frame == 60 or frame == 120 or frame == 200 or frame == 285 then
             guarded("heat_counts", heatSample)
@@ -440,9 +447,12 @@ local function onTick()
             if cfg.basementProbe and frame==200 then
                 guarded("basement_probe",function() basementChecks(cfg, check, log) end)
             end
+            if cfg.roofProbe and frame==200 then
+                guarded("roof_probe",function() roofChecks(cfg, check) end)
+            end
         elseif frame == 165 then
             screenshot("probe.png")
-        elseif frame == 300 then
+        elseif frame == (cfg.irvingtonProbe and 705 or 300) then
             finish()
         end
         return

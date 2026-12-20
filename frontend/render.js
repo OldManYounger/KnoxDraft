@@ -235,7 +235,7 @@ export class Viewport {
       if(!id)return
       // Older maps keep edges in their original slots, including furniture,
       // overflow stacks and the first ground slot of a stair opening.
-      const family=tileFamily(id,this.tex?.catalog)
+      const family=kind.startsWith("Roof")?null:tileFamily(id,this.tex?.catalog)
       if(family&&s.hidden.has(family))return
       if(family)kind=family
       else if(kind.startsWith("Stack")&&/^(blends_|floors_|overlay_grime_floor)/.test(id))kind="FloorOverlay"

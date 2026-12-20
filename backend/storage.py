@@ -36,11 +36,15 @@ def _label(value, limit):
 
 def _plan(plan):
     fields = {"name", "version", "width", "height", "layers", "rooms", "voids"}
-    ensure(isinstance(plan, dict) and fields <= plan.keys() <= fields|{"proceduralTrees"} and
+    ensure(isinstance(plan, dict) and fields <= plan.keys() <= fields|{"proceduralTrees","roomGroups"} and
            _integer(plan["version"],1,1) and _label(plan["name"],60), "Invalid saved prefab.")
     w,h = plan["width"], plan["height"]
     ensure(_integer(w,1,128) and _integer(h,1,128) and isinstance(plan["layers"],dict)
            and isinstance(plan["rooms"], list) and len(plan["rooms"]) <= 512, "Invalid prefab size.")
+    if "roomGroups" in plan:
+        labels, count = plan["roomGroups"], len(plan["rooms"])
+        ensure(isinstance(labels, list) and len(labels) == count and
+               all(_integer(label, 0, count) for label in labels), "Invalid prefab building groups.")
 
     def coordinate(key):
         match = COORD.fullmatch(key)
@@ -346,7 +350,7 @@ class Storage:
                     rows[kind]["ticket"] = token
                     self.reviews[token] = (kind, _summary(candidates), time.monotonic()+300)
             return {"categories":rows, "days":RETENTION//86400,
-                    "diagnostics":{"application":"KnoxDraft 0.7","platform":sys.platform,
+                    "diagnostics":{"application":"KnoxDraft 0.8","platform":sys.platform,
                                    "python":".".join(map(str,sys.version_info[:3]))}}
 
     def action(self, data):

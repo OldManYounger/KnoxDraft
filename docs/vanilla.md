@@ -2,11 +2,11 @@
 
 ## Try a known house
 
-1. Open [the Windows app](../Launch%20KnoxDraft%20Desktop.cmd) or [the browser editor](../Launch%20KnoxDraft.cmd). Save any open project. Choose **File → Import vanilla cells** or click **Atlas** in Navigator.
-2. Enter **Cell X 35**, **Cell Y 35**, **Columns 2**, **Rows 1**. Click **Import as new project**. The first atlas scan reads installed maps and may take a few seconds. Wheel to zoom and right-drag to pan.
-3. Press **Ctrl+S**. Open **File → Open project**, choose the saved Kentucky copy, then **Export → Build mod**. With no edits, expect **6 / 6** native files unchanged and **Original files · Verified intact**. Download **Native ZIP** to inspect the files.
+1. Open [the Windows app](../Launch%20KnoxDraft%20Desktop.cmd) or [the browser editor](../Launch%20KnoxDraft.cmd). Save any open project. Choose **File → Import vanilla cells** or click **Atlas** in Navigator. The first atlas scan reads installed maps and may take a few seconds. Use the mouse wheel to zoom and right-drag to pan.
+2. Enter **Cell X 35**, **Cell Y 35**, **Columns 2**, **Rows 1**. Enter a **Project name** or leave it blank for an automatic Kentucky name. Click **Import as new project**. Each copy gets its own mod ID, even if you reuse a name.
+3. Press **Ctrl+S**. Open **File → Open project**, choose the copy by name, then **Export → Build mod**. With no edits, expect **6 / 6** native files unchanged and **Original files · Verified intact**. Download **Native ZIP** to inspect the files.
 4. Close the results and use **Go to** with **X 8973**, **Y 9198**, **Floor 0**. Use **P** to place the primary spawn on that square. Pick **Blue carpet** and paint the floor one square east at **8974, 9198**. **Map → Source and changes** should show one edited tile position. Click its row to inspect it. Undo and redo it.
-5. Save and choose **Playtest → Build for playtest → Launch game**. Start a new **Solo** save and choose the Kentucky project name. The original living room should have your new carpet. The playtest runs offline in a fresh profile under `test-environment/`.
+5. Save and choose **Playtest → Build for playtest → Launch game**. Start a new **Solo** save and choose your project name. The original living room should have your new carpet. The playtest runs offline in a fresh profile under `test-environment/`.
 
 To compare your results, review the locally generated screenshots in `build/world-tests/` after running the [browser checks](#repeat-the-checks).
 
@@ -52,7 +52,7 @@ On an imported copy, **Vanilla zone** includes rectangles, polygons and paths. *
 Start from **File → Import vanilla cells** or open a saved copy. The editor can recover links in older projects when the installed source hashes and original rectangles match unambiguously. Recovery happens in memory. Save a copy to keep the upgraded project separately. If original rooms remain locked, keep a backup and import the source cells again.
 
 1. For a known test, import cell **35,35**. Choose **Edit → Map objects**, search for `livingroom` and click **Edit** beside the first rectangle. Change its type to `library` and width from 4 to 3. Apply the changes. The name applies to both parts of this room. The width applies to the selected rectangle.
-2. To extend the building, press **M** and drag a room on free space. Open the added room in **Map objects**. Under **Building**, select **Join** and choose a room in the existing building. Use **Buildings** for a separate multi-room house. Each prefab placement gets its own building identity.
+2. To extend an original building, press **M** and drag a room on free space. Open the added room in **Map objects**. Under **Building**, choose its **Join** entry. The nearest buildings appear first. For a new house, leave **Auto-join** on while drawing its adjoining rooms. Use [Group rooms](buildings.md#group-rooms) to review or change the connections. Placing a prefab assigns a fresh identity to each building saved in it.
 3. Use the trash icon to delete a rectangle. For a room made of multiple rectangles, **Edit → Remove whole room** deletes all its parts. Removing the last room removes its building definition. Use **Ctrl+Z** to undo after closing the dialog.
 4. Paint the physical structure to match. Room boundaries and tiles are independent. Changing a name leaves the walls in place. Removing a garage definition leaves the garage tiles until you remove them too. Review **Buildings → Check rooms** and **Map → Source and changes**.
 5. Save, build and review the counts of added, updated and removed buildings. Use **Playtest → Launch game** after building, or install **Local ZIP**. Start a **fresh save** for the new layout. You can save and continue that playthrough with the same mod enabled.
@@ -109,6 +109,7 @@ node --test tests/*.test.mjs
 & $py -B tests/editor_ui.py --world
 & $py -B tests/authoring_ui.py
 & $py -B tests/rooms_ui.py
+& $py -B tests/roofs_ui.py
 & $py -B tests/loot_ui.py
 & $py -B tests/zones_ui.py
 & $py -B tests/vehicles_ui.py
@@ -126,7 +127,8 @@ $stage = (Get-Content -Raw -LiteralPath $run.FullName | ConvertFrom-Json).stage
 & $py -B tests/heat_game.py --zones --reload
 & $py -B tests/heat_game.py --neighbor
 & $py -B tests/vanilla_game.py --rooms --group --heat --reload
-& $py -B tests/vanilla_game.py --designer
+& $py -B tests/vanilla_game.py --designer --reload
+& $py -B tests/roofs_game.py
 ```
 
 The vanilla gameplay tests invoke the installed Workshop validator locally before launching. The heat tests observe natural spawns at a fixed seed in Rosewood with spawn removal and population noise disabled for comparison. They measure outdoor counts and chunk values, compare four cells to a matching control and verify the source hashes. The test observer and sandbox settings stay outside the shipped map.

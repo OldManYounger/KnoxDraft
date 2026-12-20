@@ -3,6 +3,11 @@
 import {doorTile} from "./doors.js"
 import {mediaPath} from "./session.js"
 const aliases = {
+  // The second switch style swaps the east and south slots.
+  lighting_indoor_01_0:"Switch 1 N",lighting_indoor_01_1:"Switch 1 W",
+  lighting_indoor_01_2:"Switch 1 E",lighting_indoor_01_3:"Switch 1 S",
+  lighting_indoor_01_4:"Switch 2 N",lighting_indoor_01_5:"Switch 2 W",
+  lighting_indoor_01_7:"Switch 2 E",lighting_indoor_01_6:"Switch 2 S",
   blends_natural_01_32:"Meadow grass", blends_natural_01_16:"Dark grass",
   blends_natural_01_48:"Dry grass", blends_natural_01_0:"Sand",
   blends_natural_01_64:"Earth", blends_street_01_80:"Asphalt", blends_street_01_96:"Pavement",
@@ -19,10 +24,13 @@ export const picks = [
   "blends_natural_01_32","blends_natural_01_16","blends_natural_01_48",
   "floors_exterior_tilesandstone_01_0","blends_street_01_80","floors_interior_tilesandwood_01_45",
   "f_flowerbed_1_0","f_bushes_1_65","f_flowerbed_1_1",
-  "fencing_01_5","walls_exterior_house_01_17","fixtures_windows_01_57",
+  // One north wall per finish. Matching pieces supplies the other edges and openings.
+  "walls_exterior_house_01_17","walls_exterior_house_01_5","walls_exterior_house_02_1","walls_exterior_house_01_33",
+  "walls_interior_house_01_17","walls_interior_house_01_21","walls_interior_house_01_37","walls_interior_bathroom_01_1",
+  "fencing_01_5","fixtures_windows_01_57","fixtures_doors_02_5","floors_interior_carpet_01_0",
   "furniture_seating_indoor_03_40","furniture_shelving_01_23","furniture_tables_low_01_2",
-  "fixtures_doors_02_5","floors_interior_carpet_01_0","street_trafficlines_01_18",
-  "blends_natural_01_0","blends_street_01_96","blends_grassoverlays_01_0"
+  "street_trafficlines_01_18","blends_natural_01_0","blends_street_01_96",
+  "blends_grassoverlays_01_0","lighting_indoor_01_0","lighting_indoor_01_4"
 ]
 export const splitTile = id => [id.slice(0,id.lastIndexOf("_")),+id.slice(id.lastIndexOf("_")+1)]
 export function caption(id,meta,i,door=doorTile(...splitTile(id))){

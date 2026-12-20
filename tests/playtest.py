@@ -75,6 +75,10 @@ def stage_heat(cache, mod, area, seed, replay_key, heat_auto, neighbor=None, zon
         # The center of the observation area is the new stair shaft.
         if cfg.get("id") == "KD_Retrofit":
             cfg["x"] -= 1
+    elif zone_probe == "roofs":
+        cfg["roofProbe"] = True
+    elif zone_probe in ("irvington", "irvington_split"):
+        cfg["irvingtonProbe"] = "split" if zone_probe == "irvington_split" else True
     elif zone_probe == "forest":
         cfg["forestProbe"] = "edited" if mod else "original"
     elif zone_probe in ("vehicles","mix"):
@@ -94,6 +98,10 @@ def stage_heat(cache, mod, area, seed, replay_key, heat_auto, neighbor=None, zon
     source = (PROBES / "playtest.lua").read_text(encoding="utf-8")
     if cfg.get("basementProbe"):
         source = (PROBES / "basement_probe.lua").read_text(encoding="utf-8") + "\n" + source
+    if cfg.get("roofProbe"):
+        source = (PROBES / "roof_probe.lua").read_text(encoding="utf-8") + "\n" + source
+    if cfg.get("irvingtonProbe"):
+        source = (PROBES / "irvington_probe.lua").read_text(encoding="utf-8") + "\n" + source
     (lua / "ZMPlaytest.lua").write_text("local cfg = {" + literal + "}\n" + source, encoding="utf-8")
     (cache / "probe.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 

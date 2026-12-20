@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Editable positions are relative to the whole project, never to the viewport.
-export const LAYERS = ["Floor","FloorOverlay","Walls","Walls2","Frames","Frames2","Doors","Doors2","Windows","Windows2","Furniture","Furniture2","Vegetation","Roof"]
+export const LAYERS = ["Floor","FloorOverlay","Walls","Walls2","Frames","Frames2","Doors","Doors2","Windows","Windows2","Furniture","Furniture2","Vegetation","RoofGable","Roof","RoofTrim","RoofEaves"]
 export const key = (x,y) => x + "," + y
 export const clamp = (v,a,b) => Math.min(b,Math.max(a,v))
 export const layerName = l => l.replace("FloorOverlay","Floor detail").replace("Furniture2","Furniture 2")
+  .replace("RoofGable","Gables").replace("RoofTrim","Roof trim").replace("RoofEaves","Eaves")
 export const rect = ([x1,y1],[x2,y2]) => [Math.min(x1,x2),Math.min(y1,y2),Math.abs(x1-x2)+1,Math.abs(y1-y2)+1]
 export function inRect(x,y,[a,b,w,h]) { return x>=a && y>=b && x<a+w && y<b+h }
 export function* points([a,b,w,h]) {

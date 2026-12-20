@@ -86,6 +86,56 @@ def _compile(pzw, count):
         raise RuntimeError(f"WorldEd did not finish all {count} cells. {detail} See {log}")
 
 
+def _apply_building_groups(doc, folder, cx, cy):
+    """Apply an author's explicit groups to the new WorldEd header only.
+
+    WorldEd chooses building membership by proximity. Match each compiled
+    room by geometry, since its ID may differ from the document order. Keep
+    IDs and object records intact so the lotpack needs no edits.
+    """
+    explicit = {}
+    for room in doc["rooms"]:
+        if "group" not in room or (room["x"]//256, room["y"]//256) != (cx, cy):
+            continue
+        rect = (room["x"]%256, room["y"]%256, room["w"], room["h"])
+        key = room["name"], room["z"], rect
+        ensure(key not in explicit, "Duplicate grouped room. Check for overlapping rooms.")
+        explicit[key] = room["group"]
+    if not explicit:
+        return
+
+    from cell_reader import _Reader, _header
+    from vanilla_export import _header as encode_header
+    ax, ay = doc["origin"][0]+cx, doc["origin"][1]+cy
+    path = folder/"lots"/f"{ax}_{ay}.lotheader"
+    ensure(path.resolve() == path and not path.is_symlink(), "Invalid compiled building header.")
+    reader = _Reader(path)
+    cell = _header(reader)
+    ensure(encode_header(cell) == reader.data, "Unexpected WorldEd header format.")
+    override = {}
+    for i, room in enumerate(cell.rooms):
+        groups = {explicit.pop((room.name, room.z, rect), None) for rect in room.rects}
+        ensure(len(groups) == 1, "WorldEd combined rooms assigned to different buildings.")
+        group = groups.pop()
+        if group is not None:
+            override[i] = group
+    ensure(not explicit, "Could not match a grouped room in the WorldEd output.")
+    buildings = {}
+    for auto, building in enumerate(cell.buildings):
+        for i in building:
+            # Integer IDs are local to WorldEd. Explicit IDs are strings.
+            buildings.setdefault(override.pop(i, auto), []).append(i)
+    ensure(not override, "WorldEd excluded a grouped room from its building table.")
+    grouped = list(buildings.values())
+    if grouped != cell.buildings:
+        cell.buildings = grouped
+        temp = path.with_suffix(".building-groups")
+        with temp.open("xb") as out:
+            out.write(encode_header(cell))
+        ensure(_header(_Reader(temp)) == cell, "Could not verify the new building groups.")
+        temp.replace(path)
+
+
 def _verify_cell(doc, folder, cx, cy):
     """Compare authored stacks with an independent parser, including ground and upper floors."""
     x0, y0 = cx*256, cy*256
@@ -410,6 +460,7 @@ def build(project, folder: Path, progress, *, proof=None) -> dict:
     squares, tiles = 0, set()
     for index, (x, y) in enumerate(_cells(project), 1):
         progress(f"Checking tiles, rooms and heat in cell {index} of {count}")
+        _apply_building_groups(project, folder, x, y)
         occupied, palette = _verify_cell(project, folder, x, y)
         squares += occupied
         tiles.update(palette)

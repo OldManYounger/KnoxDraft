@@ -2,7 +2,7 @@
 
 KnoxDraft is a free, unofficial Windows map editor for Project Zomboid Build 42. Build a town from scratch or edit a copy of the vanilla map. You can furnish houses, paint forests and set up vehicle and zombie spawns, then export a playable mod without changing the original game files.
 
-[First launch](#first-launch) · [Start editing](#start-editing) · [Privacy and distribution](#privacy-and-distribution) · [License](#license) · [Development](#development)
+[What's new in 0.8](CHANGELOG.md) · [How to update](CHANGELOG.md#how-to-update) · [First launch](#first-launch) · [Start editing](#start-editing) · [Privacy and distribution](#privacy-and-distribution) · [License](#license) · [Development](#development)
 
 The Indie Stone does not develop, sponsor or endorse this independent community project. Much of KnoxDraft was developed with AI assistance (GPT Astra 6.3). We recommend reviewing the source before installation.
 
@@ -10,7 +10,7 @@ The Indie Stone does not develop, sponsor or endorse this independent community 
 
 ## First launch
 
-You'll need 64-bit Windows, .NET Framework 4.8 and a licensed copy of Project Zomboid. We tested the original editor on 42.22.2 and basement support on 42.23.0. Allow at least 650 MiB for installation, plus space for projects and exports.
+You'll need 64-bit Windows, .NET Framework 4.8 and a licensed copy of Project Zomboid. We tested KnoxDraft 0.8 with Project Zomboid 42.23.0 in Solo. Allow at least 650 MiB for installation, plus space for projects and exports.
 
 Extract KnoxDraft to a writable local folder outside the game and Workshop directories. Then double-click one of the two launchers.
 
@@ -41,28 +41,36 @@ Setup verifies each package against its [SHA-256 checksum](docs/checksums.md). K
 
 ### Updating an existing installation
 
-The [latest changelog entry](CHANGELOG.md) lists the changes and upgrade steps for the current version.
-
-Close KnoxDraft before updating. After a Git update, run either `.cmd` launcher once to refresh the local executable before using a pinned shortcut. If you downloaded a ZIP, extract it into a fresh folder and select your existing dependencies and working folders during setup.
-
-When upgrading from 0.4 or earlier, use your original working folder and browser profile. The first time you open each mode, KnoxDraft copies its favorites, recent tiles, tags and prefabs into the [shared personal library](docs/desktop.md#upgrading-a-personal-library) and leaves the originals in place. If you used both desktop and browser mode, open each one once.
+Follow the [Git or ZIP update instructions](CHANGELOG.md#how-to-update) to keep your maps, personal library and installed tools. Existing projects and prefabs open in 0.8.
 
 To change folders later, close the editor, run **[Setup KnoxDraft.cmd](Setup%20KnoxDraft.cmd)** and select **Apply setup** after reviewing your choices. Changing the working folder doesn't move your files.
 
 ## Start editing
 
-KnoxDraft reopens your last saved project and restores your view. If you haven't saved a project yet, you'll see the furnished [Alder Rest cabin](#try-the-alder-rest-sample). You can start fresh with **File → New project** or choose **File → Import vanilla cells** to copy an area of the game world into a new project.
+KnoxDraft reopens your last saved project and restores your view. If you haven't saved a project yet, you'll see the furnished [Alder Rest cabin](#try-the-alder-rest-sample). Start fresh with **File → New project** or choose **File → Import vanilla cells** to copy an area of the game world. Enter a project name before importing or leave it blank for an automatic name.
 
 Pick a tile from the library on the left and paint on the map. Scroll to zoom, drag with the right mouse button to pan, and use **Page Up** or **Page Down** to change floors.
 
 - Select a layer, press **I** and click to sample just that layer. **Alt + click** picks the top visible tile and switches to its layer.
-- Press **J** to find matching pieces or **U** to paint a rectangle.
+- **Quick picks** includes four exterior wall finishes, four interior finishes and two light switch styles. Press **J** to find matching pieces or **U** to paint a rectangle.
 - When a matching sprite exists, **R** rotates clockwise, **Shift+R** rotates counterclockwise and **X** mirrors the tile.
 - Press **Ctrl+S** to save. Click the project name to reopen a save or recovery snapshot, or choose **File → Download .zmap** for a portable backup.
 
 ### Add a basement
 
 Use **Buildings → Build** to design [one or two basement levels](docs/buildings.md#add-a-basement). Choose **Basements only** to add them under an existing house. To let the game choose an interior, draw a [procedural basement zone](docs/zone-properties.md#create-a-procedural-basement). Press **Z** on floor 0 and filter by **Basement** to see potential entrances on imported cells.
+
+### Generate a roof
+
+Press **V**, click inside the lowest storey you want to cover and open **Buildings → Generate roof**. Start with **Automatic** or choose a hip, gable, shed or flat roof. [Preview the roof](docs/buildings.md#generate-a-roof), adjust the footprint, change a wing or place individual pieces. Use **Replace existing roof** to rebuild an existing one. The result uses editable tiles, and **Ctrl+Z** undoes the entire placement.
+
+### Group rooms under one roof
+
+The **M** room brush can join new rooms as you draw. Turn off **Auto-join** to start a separate building along a shared wall. If part of a roof stays visible indoors, open **Buildings → Check rooms** and use [Group rooms](docs/buildings.md#group-rooms) to correct the building assignments. Rebuild the export and test in a fresh save.
+
+### Reuse a house and its outbuildings
+
+Select the property with **V**, then choose **Buildings → Prefabs → Save selection**. A [saved prefab](docs/buildings.md#reuse-a-design) can include a house, garage and shed. Each placement keeps their building groups separate, even after download and import.
 
 ### Search room types
 
@@ -144,7 +152,7 @@ The [lua/](lua/) folder contains the templates used in exported mods. The observ
 
 Complete [first-launch setup](#first-launch), then install the development requirements in a separate Python 3.12 environment with `python -m pip install -r requirements.txt`.
 
-To keep tests separate from your maps, use a disposable checkout as the working folder or point `ZM_CONFIG_FILE` to an absolute path for that checkout's settings file. The Windows launcher always reads its own settings. Browser tests also need Node.js, Playwright and a compatible browser. Set `PLAYWRIGHT_PATH` if Playwright is installed in a different module directory.
+To keep tests separate from your maps, use a disposable checkout as the working folder or point `ZM_CONFIG_FILE` to an absolute path for that checkout's settings file. The Windows launcher always reads its own settings. We tested the JavaScript suite with Node.js 24. Browser tests also need Playwright and a compatible browser. Set `PLAYWRIGHT_PATH` if Playwright is installed in a different module directory.
 
 Run both sample builds and the test suite in PowerShell.
 
@@ -154,7 +162,10 @@ $py = (Get-Command python -CommandType Application | Select-Object -First 1).Sou
 & $py -B backend/build_cell.py --variant a
 & $py -B backend/build_cell.py --variant b
 & $py -B -m unittest discover -s tests -v
+node --test "tests/*.test.mjs"
 ```
+
+With Playwright installed, run `python -B tests/roofs_ui.py` and `python -B tests/rooms_ui.py` to check roof placement and multi-building prefab exports in the browser. Both use disposable projects.
 
 Variants A and B have different spawn points and floor markers so you can tell which version loaded in the game. Each build prints the paths to the local mod and Workshop item and creates a fresh folder under `build/`. It contains the WorldEd project, TMX files, terrain, vegetation and zombie heat BMPs, compiler log and cell binaries. Rebuild after moving the checkout because the `.pzw` project stores absolute paths.
 

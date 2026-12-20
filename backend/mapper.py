@@ -211,6 +211,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply((ROOT/"frontend/index.html").read_bytes(),"text/html; charset=utf-8")
             if path in {"/app.js","/icons.js","/style.css","/render.js","/overview.js","/model.js","/assets.js","/doors.js","/mark.svg",
                         "/transforms.js","/transforms.css","/buildings.js","/buildings.css","/rooms.js","/author.js","/author.css",
+                        "/roof_geometry.js","/roof_footprint.js","/roof_assets.js","/roofs.js","/roof_editor.js","/roofs.css",
+                        "/roof_preview.js","/room_groups.js","/group_editor.js",
                         "/zones.js","/zones.css","/zone_tool.js","/zone_editor.js","/zone_changes.js",
                         "/vehicle_editor.js","/vehicles.css","/zone_editor.css","/zone_list.js","/basement_editor.js",
                         "/forest.js","/foliage.js","/forest_panel.js","/forest.css","/tree_preview.js",
@@ -269,6 +271,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(brushes(app.store))
             if path=="/api/tile-sets":
                 return self.reply(app.tile_set_bytes(),compressed=True)
+            if path=="/api/roof-assets":
+                from roof_assets import palette
+                return self.reply(palette())
             if path=="/api/catalog":
                 return self.reply(app.catalog_bytes(),compressed=True)
             if path.startswith("/tree/"):
@@ -396,6 +401,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(app.store.save(key,data,"recovery" in params))
             if path=="/api/validate":
                 return self.reply(validate(data,catalog()))
+            if path=="/api/building-warnings":
+                from room_plans import building_warnings
+                return self.reply(building_warnings(check(data)))
             if path=="/api/editable":
                 from editor_interchange import export_project
                 return self.reply(export_project(check(data)),"application/zip",download="editable.zip")

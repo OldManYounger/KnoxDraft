@@ -78,6 +78,7 @@ export function edgeLayers(world,x,y,z,layer,catalog){
   if(!stack)return []
   const result=[]
   for(const slot of world.layersAt(x,y,z)){
+    if(slot.startsWith("Roof"))continue
     const id=stack[prefix+slot]
     if(!id)continue
     if((tileFamily(id,catalog)??familyOf(slot))===family)result.push(slot)
