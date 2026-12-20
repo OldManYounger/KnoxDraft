@@ -1,17 +1,45 @@
 # Changelog
 
-<!-- Keep the newest version first. Start each release with upgrade steps for existing Git and ZIP installations. -->
+<!-- Keep the newest version first. Move the How to update section to the latest release. -->
 
-## 0.6 to 0.7 · [2026-12-16](https://github.com/OldManYounger/KnoxDraft/commit/31c2df4)
+## 0.7 to 0.8 · [2026-12-20](https://github.com/OldManYounger/KnoxDraft/commit/2c706c1)
 
 ### How to update
 
 1. Save your work and close KnoxDraft. Back up the `projects` folder in your working folder, including `projects/preferences` for your prefabs and personal library.
-2. **Git users** can run `git pull --ff-only` on `main` in the KnoxDraft folder. **ZIP users** should extract the [latest ZIP](https://github.com/OldManYounger/KnoxDraft/archive/refs/heads/main.zip) into a new writable folder. Keep the old folder if it contains your tools or projects.
+2. **Git users** can run `git pull --ff-only` on `main` in the KnoxDraft folder. **ZIP users** should extract the [latest ZIP](https://github.com/OldManYounger/KnoxDraft/archive/refs/heads/main.zip) into a new writable folder outside the game and Workshop directories. Keep your old folder if it contains your tools or projects.
 3. Run **Launch KnoxDraft Desktop.cmd** or **Launch KnoxDraft.cmd** from the updated folder once to rebuild the launcher. If setup opens, select your existing dependencies folder and the working folder **containing** `projects`. Update any shortcuts that point to the old installation.
 4. If you're upgrading from 0.4 or earlier, open each mode you previously used with your original working folder and browser profile to [bring over your library](docs/desktop.md#upgrading-a-personal-library).
 
-**Sharing projects and prefabs** — You can open existing work in 0.7. Anyone editing a project or prefab that uses the new layers for both edges of a square needs KnoxDraft 0.7 or later. Previously exported mods keep working without a rebuild.
+**Sharing projects and prefabs** — Existing projects and prefabs open in 0.8. Use 0.8 or later to edit projects with explicit room groups on new maps, prefabs with saved building groups, or files with the new gable, trim and eave layers. Previously exported mods keep working without a rebuild.
+
+### Tile library and vanilla imports
+
+- **Quick picks** includes four exterior wall finishes, four interior finishes and both light switch styles. Each starts facing north. Press **R** to rotate or open **Matching pieces** for the other directions and compatible parts.
+- **File → Import vanilla cells** lets you name the project before opening it. Leave the name blank to keep the automatic Kentucky name. Each import still gets its own mod ID.
+
+### Roof generation
+
+- **Buildings → Generate roof** previews a roof over an existing building, an imported copy or a selected rectangle. **Whole building** follows upper storeys and lower wings. Starting inside one building respects separate building assignments along a shared wall, including on imported maps.
+- Choose automatic, hip, gable, shed or flat construction. Adjust the pitch, ridge, height, material, gable finish, fascia, eaves, overhang, trim and ceilings. The preview flags joins and pitches that need substitutes or manual attention.
+- Adjust the [footprint, sections and individual pieces](docs/buildings.md#generate-a-roof) before placement. Manual slopes, gables, trim and eaves respect occupied rooms, stairs and openings at the selected level. Locked layers stay protected. Use **Replace existing roof** to rebuild an existing one.
+- A single undo reverses the whole operation. Roof pieces remain editable on the map and travel with prefabs, source projects and playable exports. No additional runtime mod is required.
+
+### Rooms and roof visibility
+
+- The **M** room brush can automatically join new rooms that share a wall or overlap on adjacent floors. Turn **Auto-join** off to start a separate building. When a room touches multiple buildings or an original building on an imported map, choose its connection manually.
+- **Buildings → Group rooms** lets you review a floor plan, select connected rooms and move them together in one undoable edit. Manual **Join** remains available in **Edit room**, with nearby buildings listed first.
+- **Buildings → Prefabs → Save selection** preserves building groups through download, import and placement. A house and detached garage can share one [prefab](docs/buildings.md#reuse-a-design) and still cut away separately. Every copy gives the house and garage fresh IDs.
+- Older prefabs without building assignments still place as one building on imported maps. Recapture the original property or group its rooms after placement.
+- **Check rooms** and project validation flag adjoining rooms assigned to different buildings. The warning opens the affected rooms for review. To fix a partially visible roof on an older map, [group the rooms](docs/buildings.md#group-rooms), rebuild the export and test in a fresh save.
+
+### Saving, exporting and testing
+
+- Explicit building assignments survive save and reopen, WorldEd compilation and vanilla cell export. The Windows launcher and local diagnostics now report 0.8.
+- In Project Zomboid 42.23.0 Solo, all 87 roof squares on a six-room Irvington house matched the building below after grouping. Two stores saved in one prefab remained separate buildings with four rooms each after placement, export and a game reload.
+- Verified roof tiles and upper floors in both local and Workshop packages. The Rosewood roof test preserved every untouched tile stack and the original game files.
+
+## 0.6 to 0.7 · [2026-12-16](https://github.com/OldManYounger/KnoxDraft/commit/31c2df4)
 
 ### Walls, doors and windows at corners
 
@@ -28,18 +56,10 @@
 ### Saving, exporting and testing
 
 - Both edges survive save and reopen, prefabs, editable ZIP, TMX and TBX exchange, and local and Workshop mod exports. The Windows launcher and local diagnostics now report 0.7.
+- Projects and prefabs with separate layers for both edges of a square require KnoxDraft 0.7 or later.
 - Tested a Rosewood corner in cell 32,46 and confirmed the original trim, frame, door and game files stayed intact. In Project Zomboid 42.23.0 Solo, the north door opened and closed beside a solid west wall. Separate test squares loaded two perpendicular doors and two perpendicular windows.
 
 ## 0.5 to 0.6 · [2026-12-16](https://github.com/OldManYounger/KnoxDraft/commit/ab2de6d)
-
-### How to update
-
-1. Save your work and close KnoxDraft. Back up the `projects` folder in your working folder, including `projects/preferences` for your personal library.
-2. **Git users** can run `git pull --ff-only` on `main` in the KnoxDraft folder. **ZIP users** should extract the [latest ZIP](https://github.com/OldManYounger/KnoxDraft/archive/refs/heads/main.zip) into a new writable folder. Keep the old folder if it contains your projects or tools.
-3. Run **Launch KnoxDraft Desktop.cmd** or **Launch KnoxDraft.cmd** from the updated folder once to rebuild the launcher. If setup opens, select your existing dependencies folder and the working folder **containing** `projects`. Update any shortcuts that still point to the old installation.
-4. If you're upgrading from 0.4 or earlier, open each mode you used with your original working folder and browser profile to [bring over your library](docs/desktop.md#upgrading-a-personal-library).
-
-To restore procedural basements in a previously exported map, reopen the saved project, rebuild the complete mod and test it in a **fresh Solo world**. The native cell ZIP alone omits procedural basement registration.
 
 ### Tile sampling
 
@@ -57,6 +77,7 @@ To restore procedural basements in a previously exported map, reopen the saved p
 - Draw a [procedural basement zone](docs/zone-properties.md#create-a-procedural-basement) on floor 0. Choose north or west stairs, click the top step in the preview or use **Suggest stairs**. The editor counts compatible layouts from your game installation and previews the space needed for an optional entrance style.
 - Press **Z** and filter by **Basement** to see footprints and stairs, including older vanilla markers. Move, resize, edit or remove zones. Placement checks flag conflicting zones, unsuitable stairs and player spawns over openings. A fixed cellar takes priority over an overlapping vanilla marker.
 - Fixed an issue that could cause procedural basements to disappear when exporting a vanilla cell. Local and Workshop mods now register compatible sites and entrances for each map, including your edits and deletions. The game can choose a different interior in a new world even with the same seed. Choose a fixed basement when the exact layout matters.
+- To restore procedural basements in a previously exported map, reopen the saved project, rebuild the complete mod and test it in a **fresh Solo world**. The native cell ZIP alone omits procedural basement registration.
 
 ### Documentation and verification
 
@@ -66,9 +87,9 @@ To restore procedural basements in a previously exported map, reopen the saved p
 
 ## 0.4 to 0.5 · [2026-12-15](https://github.com/OldManYounger/KnoxDraft/commit/f5495b5)
 
-### Updating and opening the editor
+### Opening the editor
 
-- Close KnoxDraft and run either `.cmd` launcher once after updating. The launcher checks the cached executable against its source files and a Windows account record. KnoxDraft also verifies Python, Pillow, the WorldEd compiler and its supporting files before use.
+- The launcher checks the cached executable against its source files and a Windows account record. KnoxDraft also verifies Python, Pillow, the WorldEd compiler and its supporting files before use.
 - Each launch opens a private session at a temporary local address. The launch link works once and expires after two minutes. Projects, artwork, downloads and editing commands require an active session.
 - The desktop app finds its own Edge window without reading other window titles. Closing the editor stops the local server.
 
@@ -81,7 +102,7 @@ To restore procedural basements in a previously exported map, reopen the saved p
 
 ### Personal library and storage
 
-- Favorites, recent tiles, tags and prefabs now follow your working folder across desktop and browser sessions. If you used both modes, open each one once to [copy your library](docs/desktop.md#upgrading-a-personal-library). The original browser data stays intact.
+- Favorites, recent tiles, tags and prefabs now follow your working folder across desktop and browser sessions. [Library migration](docs/desktop.md#upgrading-a-personal-library) leaves the original browser data intact.
 - **File → Privacy and storage** shows disk usage and lets you open the projects folder or save a local diagnostics report. The report excludes project names, folder paths, artwork and raw logs.
 - Review and confirm cleanup of previews older than one day and eligible builds, logs and playtest files older than 30 days. Cleanup protects active sessions, projects, libraries, game saves and pre-0.5 builds.
 
@@ -100,9 +121,9 @@ To restore procedural basements in a previously exported map, reopen the saved p
 - Layer suggestions distinguish wall openings, frames, doors and windows. Wall overlays go on **Furniture2** so placing one preserves the underlying wall.
 - Create personal sets with **Tags**. Search with `#tag` or choose **Tagged**. Each tile supports up to 16 tags of 40 characters each. Tags stay in the local browser or desktop profile, separate from saved maps and exports.
 
-### Updating and development
+### Launcher and development
 
-- **Close KnoxDraft before updating**, then run a `.cmd` launcher once before using a pinned shortcut. The launcher rebuilds when its C# sources change. Run `desktop\launch.cmd --check` to verify setup without opening the editor.
+- The launcher rebuilds when its C# sources change. Run `desktop\launch.cmd --check` to verify setup without opening the editor.
 - Moved the Python application and WorldEd helper to [backend/](backend/). Direct commands now use paths such as `python -B backend/mapper.py`. Existing settings, dependencies and saved projects keep their locations.
 - Moved the export templates to [lua/](lua/) and disposable playtest observers to [lua/tests/](lua/tests/). Generated local and Workshop mods retain their existing paths. Setup protects the new source directories from dependency installs.
 - Expanded Git exclusions for local map sources, prefabs, custom tiles and brush settings. Updated the editor and setup guides, licensing links and tests for tile sets, search, tags, startup paths and observer packaging.
